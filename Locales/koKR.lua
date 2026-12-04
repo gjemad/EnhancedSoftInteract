@@ -55,8 +55,6 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   VALUE_BUTTON_PLUNDERSTORM = "플런더스톰",
   OPTION_SWAP_SIDES = "아이콘과 상호작용 단축키 위치 교체",
   OPTION_SWAP_SIDES_DESC = "아이콘을 오른쪽으로, 상호작용 키를 왼쪽으로 옮깁니다.",
-  OPTION_SKILL_UP = "숙련도 상승 아이콘 표시",
-  OPTION_SKILL_UP_DESC = "대상으로 전문 기술 숙련도를 올릴 수 있을 때 이름 옆에 아이콘을 표시합니다.",
   OPTION_CAST_BAR = "시전바 사용",
   OPTION_CAST_BAR_DESC = "채집하거나 무언가를 여는 동안 HUD에 시전바를 표시합니다.",
   OPTION_CAST_TIMER = "시전바 타이머 표시",
@@ -79,8 +77,6 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
 
   ----  Settings: Target Displays  ----
   SECTION_TARGET_DISPLAYS = "대상 표시",
-  OPTION_TARGET_TOOLTIP = "대상 툴팁 표시",
-  OPTION_TARGET_TOOLTIP_DESC = "상호작용 대상에 대해 게임의 툴팁을 표시합니다.",
   OPTION_TARGET_ICONS = "대상 아이콘 표시",
   OPTION_TARGET_ICONS_DESC = "상호작용 대상 위에 게임의 상호작용 아이콘을 표시합니다.",
   OPTION_TARGET_ICONS_NPC = "NPC",
@@ -97,8 +93,6 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   OPTION_LOOT_EFFECT_ORE_DESC = "광맥에 전리품 효과를 표시합니다.",
   OPTION_LOOT_EFFECT_HERBS = "약초",
   OPTION_LOOT_EFFECT_HERBS_DESC = "약초에 전리품 효과를 표시합니다.",
-  OPTION_LOOT_EFFECT_QUEST = "퀘스트 오브젝트",
-  OPTION_LOOT_EFFECT_QUEST_DESC = "퀘스트에 필요한 오브젝트에 전리품 효과를 표시합니다.",
   OPTION_PLUMBER_CAST_BAR = "Plumber 시전바 숨김",
   OPTION_PLUMBER_CAST_BAR_DESC = "Plumber의 상호작용 대상 이름표에 표시되는 원형 시전바를 숨깁니다. Plumber 설정의 '시전바 표시'가 변경되며, /reload를 입력한 후에 적용됩니다.",
   CONFLICT_TITLE = "충돌하는 애드온",
@@ -115,8 +109,6 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   SETTINGS_OPEN = "설정 열기", --the button on the HUD in Edit Mode
   SETTINGS_PRESS_KEY = "단축키를 눌러 주세요",
   SETTINGS_CLEAR = "해제",
-  SETTINGS_RESET = "%s 초기화", --the option's name
-  SETTINGS_RESET_DESC = "이 옵션을 기본값(%s)으로 되돌립니다.", --the default value
   SETTINGS_ON = "켜짐",
   SETTINGS_OFF = "꺼짐",
 

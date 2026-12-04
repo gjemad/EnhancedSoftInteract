@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.7.0-alpha (2026-12-04)
+
+### Features
+
+- Added quest objectives to the HUD: when your target is part of one of your quests, the HUD shows your progress as a count, a progress bar or a quest header, chosen with Objective Style.
+- Added Read Target Tooltip, which the HUD uses for quest objectives and reasons such as "Locked". It reads the game's target tooltip once for each new target and leaves your own tooltip setting as it is.
+- Added a Skills section with a row for each of your skills. Turning one off hides the HUD on that skill's targets, and each skill has its own Show Cast Bar option.
+  - Fishing
+    - Added a fishing cast bar that counts down and shows whether you caught the fish, clicked too early or the fish got away.
+    - The HUD now shows when your Fishing skill is too low for the zone or a fish may get away, and the Fishing Bobber shows a fish hook.
+    - Added Double-Tap to Fish: with a fishing pole equipped, tap the interact key twice to cast Fishing.
+    - Added Spotlight Bobber and Bobber Ripples, which make your bobber easier to keep track of on the water.
+  - Herbalism, Mining and Skinning
+    - Added Hide Skill-Up Icon at Max Skill.
+- Added Show NPC Titles, which shows titles such as <Innkeeper> under the NPC's name.
+- Added Minimum Width and Maximum Width, and Extend Cast Bar for Level-Up Line.
+- Added a button that hides the settings preview.
+
+### Improvements
+
+- Pick Pocket now takes priority over other targets while you're stealthed, and works on undead.
+- Targets you can't use now say why, such as "Locked" or "Unusable", and their text stays fully readable. Locked objects show a padlock.
+- The name keeps its color when a status line shows, and the skill-up icon no longer moves.
+- The settings preview has a Fishing Bobber sample and an Objective checkbox.
+
+### Changes
+
+- Level-Up Line, Runic Line and Plain Text have new default minimum and maximum widths.
+- Show Skill-Up Icon is replaced by the rows in the Skills section, and Pick Pocket with Interact Key moved there as Pick Pocket.
+- Removed Quest Objects from Show Target Loot Effect.
+
+### Bug fixes
+
+- Fixed an issue where locked chests could show "Move closer" while you stood next to them.
+- Fixed an issue where the HUD stayed up while you pressed the interact key with no target.
+- Fixed an issue where the skill-up icon turned green too early on herbs and ore veins in WoW Forever. Some nodes may still show the wrong color; if you notice one, a report with the output of /esi skills is appreciated.
+
 ## 0.6.0 (2026-11-26)
 
 ### Features

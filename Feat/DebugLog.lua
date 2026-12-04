@@ -77,7 +77,7 @@ local function JSON(v)
   for _, key in ipairs(keys) do fields[#fields + 1] = Quote(tostring(key)) .. ":" .. JSON(v[key]); end
   return "{" .. table.concat(fields, ",") .. "}";
 end
-log.JSON = JSON; --also used by /esi skills in Feat\Debug.lua
+log.JSON = JSON; --also used by /esi skills and /esi fishing in Feat\Debug.lua
 
 local function Layer(tex)
   local r, g, b, a = tex:GetVertexColor();
@@ -177,11 +177,27 @@ local function DebugLoot(name, before, after)
   Append("interaction", log.sections.event and { name = name, before = before, after = after } or nil, animations, range);
 end
 
+local function DebugSpotlight(name, details)
+  if not Enabled("interaction") then return end
+  local animations, range = Details();
+  Append("interaction", log.sections.event and { name = name, spotlight = details } or nil, animations, range);
+end
+
 local function DebugInteractionCast(reason, state)
   if not Enabled("cast_state") then return end
   local animations, range = Details();
   Append("cast_state", log.sections.event and { name = "INTERACTION_CAST_STATE", reason = reason,
     interaction_cast = state } or nil, animations, range);
+end
+
+-- The soft target tooltip's lines the target was resolved with: text, line type and ID.
+local function TooltipRecord(lines)
+  if type(lines) ~= "table" then return nil end
+  local out = {};
+  for i, line in ipairs(lines) do
+    out[i] = { text = Safe(line.leftText), right = Safe(line.rightText), type = Safe(line.type), id = Safe(line.id) };
+  end
+  return out;
 end
 
 local function DebugSoftTarget(oldGUID, newGUID, target, mode, fromRangeCheck)
@@ -210,6 +226,7 @@ local function DebugSoftTarget(oldGUID, newGUID, target, mode, fromRangeCheck)
       key = Safe(iconKey), red = Number(r), green = Number(g), blue = Number(b),
       default_color = not (outOfRange or ns.IsUnableKey(iconKey) or ns.typeColors[iconKey]) and true or false,
       nudge_x = Number(frame.iconNudgeX or 0), nudge_y = Number(frame.iconNudgeY or 0) },
+    tooltip = TooltipRecord(target.tooltipLines),
     skill_up = target.skillInfo and { level = target.skillUp, rank = Number(target.skillInfo.rank),
       required = Number(target.skillInfo.required), source = target.skillInfo.source,
       entry = Number(target.skillInfo.entry), shown = Safe(frame.skillIcon:IsShown()) } or nil,
@@ -390,6 +407,7 @@ function log.Configure(open)
   ns.DebugSoftTarget = (Enabled("target") or Enabled("target_repeat") or Enabled("range_check")) and DebugSoftTarget or nil;
   ns.DebugInteractionCast = Enabled("cast_state") and DebugInteractionCast or nil;
   ns.DebugLoot = Enabled("interaction") and DebugLoot or nil;
+  ns.DebugSpotlight = Enabled("interaction") and DebugSpotlight or nil;
   for name, source in pairs(eventSources) do
     if Enabled(source) then
       if castEvents[name] then watcher:RegisterUnitEvent(name, "player"); else watcher:RegisterEvent(name); end

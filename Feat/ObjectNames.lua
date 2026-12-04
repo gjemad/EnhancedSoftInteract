@@ -58,6 +58,116 @@ ns.objectIconGlow = glow; --for the test tools
 local anchoredPlate, shownName;
 local hiddenArt;
 
+-- The Fishing Bobber's plate shows the Fishing crosshair's hook in place of the game's cog, as the HUD does.
+-- The game redraws its icon whenever it likes, so its art stays invisible and this texture sits on top, on
+-- its own frame so it can fade in and out where it is, without the label's rise. A removed plate keeps its
+-- place until the game gives it to another unit, so the hook fades out on it and goes at once when the plate
+-- is reused. After a catch the plate drops (HOOK_DROP, measured for the bobber spotlight), so the hook moves
+-- up by as much and fades where the bobber was.
+local HOOK, HOOK_UNABLE = "Crosshair_Fishing_64", "Crosshair_UnableFishing_64";
+local HOOK_FADE_IN, HOOK_FADE_OUT = 0.2, 0.3;
+local HOOK_DROP = { { 0, 0 }, { 0.03, 6.4 }, { 0.06, 12.8 }, { 0.09, 16 } };
+local CATCH_WINDOW = 1.5; --how long after fishing loot opens a lost bobber counts as a catch
+local hookHolder = CreateFrame("Frame", nil, _G.WorldFrame);
+hookHolder:SetSize(1, 1);
+hookHolder:Hide();
+local hook = hookHolder:CreateTexture(nil, "ARTWORK");
+ns.objectBobberHook = hook; --for the test tools
+
+-- The Fishing skill line (Feat\FishingSkill.lua) sits on the plate in the plate's name font: under the
+-- bobber's hook, fading with it, or under a pool's name label. Red when the skill is too low, else the gold
+-- of "Move closer". The HUD shows it instead when no plate text can (ns.FishingPlateTextShown).
+local STATUS_GAP = 1;
+local STATUS_GOLD = { 1, 0.82, 0.35 };
+local hookStatus = hookHolder:CreateFontString(nil, "OVERLAY");
+hookStatus:SetFontObject(SystemFont_NamePlate_Outlined);
+hookStatus:SetPoint("TOP", hook, "BOTTOM", 0, -ICON_GAP);
+local labelStatus = holder:CreateFontString(nil, "OVERLAY");
+labelStatus:SetFontObject(SystemFont_NamePlate_Outlined);
+labelStatus:SetPoint("TOP", label, "BOTTOM", 0, -STATUS_GAP);
+ns.objectBobberStatus, ns.objectNameStatus = hookStatus, labelStatus; --for the test tools
+
+local function PaintStatus(text, fontObject)
+  local status = ns.frame and ns.frame.plateStatus;
+  local guid = UnitGUID(UNIT);
+  if not status or ns.issecretvalue(guid) or guid ~= ns.frame.lastTarget then status = nil; end
+  if fontObject then text:SetFontObject(fontObject); end
+  text:SetText(status and status.text or "");
+  if status and status.red then text:SetTextColor(RED_FONT_COLOR:GetRGB());
+  else text:SetTextColor(unpack(STATUS_GOLD)); end
+  text:SetShown(status ~= nil);
+end
+local hookArt, hookPlate, hookOn, hookLift = nil, nil, false, 0;
+local hookLeftAt, hookCaughtAt;
+local hookFade, hookDrop = ns.CreateTween(), ns.CreateTween();
+
+local function PlaceHook()
+  hook:ClearAllPoints();
+  hook:SetPoint("TOPLEFT", hookArt, "TOPLEFT", 0, hookLift);
+  hook:SetPoint("BOTTOMRIGHT", hookArt, "BOTTOMRIGHT", 0, hookLift);
+end
+
+local function HookDropAt(t)
+  local last = HOOK_DROP[#HOOK_DROP];
+  if t >= last[1] then return last[2] end
+  for i = 2, #HOOK_DROP do
+    local a, b = HOOK_DROP[i - 1], HOOK_DROP[i];
+    if t < b[1] then return a[2] + (b[2] - a[2]) * (t - a[1]) / (b[1] - a[1]) end
+  end
+  return 0;
+end
+
+local function StartHookDrop(from)
+  local span = HOOK_DROP[#HOOK_DROP][1];
+  hookDrop:Play(math.max(span - from, 0.001), function(t)
+    hookLift = HookDropAt(from + (span - from) * t);
+    PlaceHook();
+  end);
+end
+
+local function HideHookNow()
+  hookFade:Stop();
+  hookDrop:Stop();
+  hookHolder:Hide();
+  hookHolder:SetAlpha(0);
+  hook:ClearAllPoints();
+  hookArt, hookPlate, hookOn, hookLift = nil, nil, false, 0;
+  hookLeftAt, hookCaughtAt = nil, nil;
+end
+
+local function FadeHook(to, duration)
+  local from = hookHolder:GetAlpha();
+  hookFade:Play(duration, function(t)
+    hookHolder:SetAlpha(from + (to - from) * t);
+    if t == 1 and to == 0 then HideHookNow(); end
+  end);
+end
+
+local function ShowHook(art, plate, unusable)
+  if art ~= hookArt then
+    HideHookNow();
+    hookArt, hookPlate = art, plate;
+    PlaceHook();
+  elseif hookLift ~= 0 then --back on the same bobber after a catch: it sits where it did
+    hookDrop:Stop();
+    hookLift = 0;
+    PlaceHook();
+  end
+  hook:SetAtlas(unusable and HOOK_UNABLE or HOOK);
+  if not hookOn then
+    hookOn, hookLeftAt, hookCaughtAt = true, nil, nil;
+    hookHolder:Show();
+    FadeHook(1, HOOK_FADE_IN);
+  end
+end
+
+local function LeaveHook()
+  if not hookOn then return end
+  hookOn, hookLeftAt = false, GetTime();
+  if hookCaughtAt and hookLeftAt - hookCaughtAt < CATCH_WINDOW then StartHookDrop(0); end
+  FadeHook(0, HOOK_FADE_OUT);
+end
+
 -- A repeat of the running fade's value changes nothing, since the core updates the label several times
 -- for one target.
 local fadeTween, wantedAlpha = ns.CreateTween(), nil;
@@ -113,6 +223,20 @@ local function OtherAddonDrawsName()
   return ns.PlumberOwnsTargetIcons() or ns.PlaterDrawsObjectNames();
 end
 
+-- Whether the soft target's plate can show the Fishing skill line: the bobber needs its hook, a pool its
+-- name label. Feat\Target.lua asks while resolving, so the HUD leaves the line out.
+function ns.FishingPlateTextShown(guid)
+  local db = EnhancedSoftInteractDB;
+  if not (db and db.enabled) or ns.PlumberOwnsTargetIcons() then return false end
+  local plate = C_NamePlate.GetNamePlateForUnit(UNIT);
+  if not plate or plate:IsForbidden() or not plate.UnitFrame then return false end
+  if ns.IsFishingBobber(guid) then
+    local frame = plate.UnitFrame.SoftTargetFrame;
+    return (db.showObjectIcons and IconsShown() and frame and frame.Icon and C_Texture.GetAtlasInfo(HOOK)) and true or false;
+  end
+  return (db.showObjectNames and not OtherAddonDrawsName()) and true or false;
+end
+
 -- The HUD's result, while the HUD shows this target: its color key is an Unable one. The HUD hasn't seen
 -- a new target yet when this runs before it; the core calls Update again once the HUD has the target.
 local function Unusable()
@@ -127,21 +251,30 @@ end
 -- SoftTargetIconInteract is off and Blizzard's plate code hides this art, so the addon draws it the way
 -- that code does. The game reuses plates, so the art gets its alpha back once it stops being this object's.
 local function UpdateIconArt(db, object)
-  local art, draw;
+  local art, draw, bobber, plate;
   if db and db.enabled and not ns.PlumberOwnsTargetIcons() and not ns.issecretvalue(object) and object then
     draw = db.showObjectIcons and not db.showNpcIcons;
+    bobber = db.showObjectIcons and IconsShown() and ns.IsFishingBobber(UnitGUID(UNIT))
+      and C_Texture.GetAtlasInfo(HOOK) and true;
     local needsPlate = db.showObjectNames or ns.PlaterDrawsObjectNames()
-      or (ns.LootEffectNeedsObjectPlates and ns.LootEffectNeedsObjectPlates(db));
-    if draw or (needsPlate and not db.showObjectIcons) then
-      local plate = C_NamePlate.GetNamePlateForUnit(UNIT);
+      or (ns.LootEffectNeedsObjectPlates and ns.LootEffectNeedsObjectPlates(db))
+      or (ns.BobberSpotlightNeedsObjectPlates and ns.BobberSpotlightNeedsObjectPlates(db));
+    if draw or bobber or (needsPlate and not db.showObjectIcons) then
+      plate = C_NamePlate.GetNamePlateForUnit(UNIT);
       local frame = plate and not plate:IsForbidden() and plate.UnitFrame and plate.UnitFrame.SoftTargetFrame;
       art = frame and frame.Icon;
     end
   end
   if hiddenArt and hiddenArt ~= art then hiddenArt:SetAlpha(1); end
   hiddenArt = nil;
+  if not (art and bobber) then LeaveHook(); end
   if not art then return end
-  if draw then
+  if bobber then
+    art:SetAlpha(0);
+    hiddenArt = art;
+    ShowHook(art, plate, Unusable());
+    PaintStatus(hookStatus, plate.UnitFrame.name and plate.UnitFrame.name:GetFontObject());
+  elseif draw then
     art:SetAlpha(1);
     art:SetShown(SetUnitCursorTexture(art, UNIT));
   else
@@ -222,7 +355,8 @@ local function Update()
   local object = UnitIsGameObject(UNIT);
   UpdateIconArt(db, object);
   UpdateGlow(db, object);
-  if not (db and db.enabled and db.showObjectNames) or ns.issecretvalue(object) or not object or OtherAddonDrawsName() then return Hide() end
+  if not (db and db.enabled and db.showObjectNames) or ns.issecretvalue(object) or not object or OtherAddonDrawsName()
+    or ns.IsFishingBobber(UnitGUID(UNIT)) then return Hide() end --the bobber's hook says enough
   local plate = C_NamePlate.GetNamePlateForUnit(UNIT);
   if not plate or plate:IsForbidden() then return Hide() end
   local unitFrame = plate.UnitFrame;
@@ -231,6 +365,7 @@ local function Update()
   if fontObject then label:SetFontObject(fontObject); end
   local name = UnitName(UNIT);
   label:SetText(name);
+  PaintStatus(labelStatus, fontObject);
   local icon = unitFrame and unitFrame.SoftTargetFrame;
   anchor[1], anchor[2], anchor[3], anchor[4] = "BOTTOM", plate, "TOP", -PLATE_GAP;
   if icon and icon:IsShown() and IconsShown() and db.showObjectIcons then
@@ -262,11 +397,26 @@ watcher:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED");
 watcher:RegisterEvent("NAME_PLATE_UNIT_ADDED");
 watcher:RegisterEvent("NAME_PLATE_UNIT_REMOVED");
 watcher:RegisterEvent("CVAR_UPDATE");
+watcher:RegisterEvent("LOOT_READY");
 watcher:SetScript("OnEvent", function(_, event, token)
   if event == "CVAR_UPDATE" then
     if ns.issecretvalue(token) or type(token) ~= "string" or not ICON_CVARS[token:lower()] then return end
+  elseif event == "LOOT_READY" then
+    if not hookHolder:IsShown() or (IsFishingLoot and not IsFishingLoot()) then return end
+    hookCaughtAt = GetTime();
+    -- Loot that opens just after the bobber was lost still counts as a catch.
+    if not hookOn and hookLeftAt and hookCaughtAt - hookLeftAt < 0.1 then StartHookDrop(hookCaughtAt - hookLeftAt); end
+    return;
+  elseif event == "NAME_PLATE_UNIT_ADDED" then
+    -- A fading hook whose plate goes to another unit would move with it, so it goes at once.
+    if hookPlate and not hookOn and C_NamePlate.GetNamePlateForUnit(token) == hookPlate then HideHookNow(); end
   elseif event == "NAME_PLATE_UNIT_REMOVED" then
     local plate = C_NamePlate.GetNamePlateForUnit(token);
+    -- The bobber has no label: its hook fades out on its removed plate, and the art gets its alpha back.
+    if hookPlate and plate == hookPlate then
+      LeaveHook();
+      if hiddenArt then hiddenArt:SetAlpha(1); hiddenArt = nil; end
+    end
     if plate and plate ~= anchoredPlate then return end
     Hide(true);
     HideGlow(true);

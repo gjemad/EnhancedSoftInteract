@@ -24,10 +24,51 @@ local SKILLS = {
   Skin = { skillLine = 393, name = SKINNING or "Skinning" },
 };
 
+-- Each skill cursor's option in the settings page's Skills section. Off, the HUD doesn't show that
+-- skill's targets, and preview samples lose their skill-up icon.
+local SKILL_OPTIONS = { gatherherbs = "skillHerbalism", mine = "skillMining", skin = "skillSkinning" };
+
+-- Each skill's Show Cast Bar option, by cursor. Off, casts of that skill show no cast bar in the HUD.
+local CAST_BAR_OPTIONS = { gatherherbs = "castBarHerbalism", mine = "castBarMining", skin = "castBarSkinning",
+  fishing = "castBarFishing" };
+
+-- Whether the HUD's cast bar shows for a cast on a target with this cursor or action ("cursor mine",
+-- "GatherHerbs", "Fishing"). Casts that belong to no skill, such as opening an object, always show it.
+function ns.SkillCastBarShown(cursor)
+  local key = cursor and cursor:lower():gsub("^cursor ", ""):gsub("^unable", "");
+  local option = key and CAST_BAR_OPTIONS[key];
+  return not option or EnhancedSoftInteractDB[option] ~= false;
+end
+
+-- Whether a resolved soft target belongs to a skill whose option is off: a herb, an ore vein, a skinnable
+-- corpse, or a fishing pool or the bobber (Fishing).
+function ns.SkillHidesTarget(target)
+  local db = EnhancedSoftInteractDB;
+  local cursor = target.iconKey and target.iconKey:lower():gsub("^cursor ", ""):gsub("^unable", "");
+  local option = cursor and SKILL_OPTIONS[cursor];
+  if option then return db[option] == false end
+  if db.skillFishing == false then
+    return cursor == "fishing" or ns.IsFishingBobber(target.knownTarget);
+  end
+  return false;
+end
+
+-- False when the HUD's target (its color key, "Cursor Mine" or "Cursor UnableMine") is a gathering target
+-- whose Skills option is off.
+function ns.SkillIconAllowed(colorKey)
+  local cursor = colorKey and colorKey:lower():gsub("^cursor ", ""):gsub("^unable", "");
+  local option = cursor and SKILL_OPTIONS[cursor];
+  return not option or EnhancedSoftInteractDB[option] ~= false;
+end
+
 -- The orange, yellow and green ranges end this far above the requirement, as in the open-source servers'
 -- gathering code. Blizzard's own thresholds aren't documented; check them in game. Some nodes have their
--- own on a client, measured in game (Data/GatherSkill.lua colors).
+-- own on a client, measured in game (Data/GatherSkill.lua colors). On Forever, herbs and ore turn green 65
+-- above the requirement, measured on nine nodes from Mageroyal (50) to Mithril (175) through the seen
+-- tooltip colors; skinning there is unmeasured and keeps 50.
 local YELLOW_AT, GREEN_AT, GREY_AT = 25, 50, 100;
+local NODE_GREEN_AT = CLIENT == "forever" and 65 or GREEN_AT;
+local function GreenAt(skill) return skill and skill.nodes and NODE_GREEN_AT or GREEN_AT end
 
 -- This client's own yellow, green and grey skills from a colors entry, or nil.
 local function ClientColors(entry)
@@ -39,27 +80,39 @@ local function Accessible(value)
   return value;
 end
 
--- The character's rank in a skill line, or nil. Forever has C_SkillInfo; the Classic clients have
--- GetProfessions, or only the Skills panel rows (Era can return no GetProfessions entries).
+-- The character's rank in a skill line and its current maximum, or nil. Forever has C_SkillInfo; the
+-- Classic clients have GetProfessions, or only the Skills panel rows (Era can return no GetProfessions
+-- entries).
+-- The skill's rank, its current maximum, and the bonus on top from gear and items such as a fishing pole
+-- or lure (0 when the client doesn't say).
 local function SkillRank(skill)
   if C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID then
     local info = C_SkillInfo.GetSkillLineInfoByID(skill.skillLine);
     local rank = info and Accessible(info.rank);
-    if rank then return rank end
+    if rank then return rank, Accessible(info.maxRank), Accessible(info.modifier) or 0 end
   end
   if GetProfessions and GetProfessionInfo then
     for _, index in pairs({ GetProfessions() }) do --pairs skips the nil gaps
-      local _, _, rank, _, _, _, skillLine = GetProfessionInfo(index);
-      if skillLine == skill.skillLine then return rank end
+      local _, _, rank, maxRank, _, _, skillLine, modifier = GetProfessionInfo(index);
+      if skillLine == skill.skillLine then return rank, maxRank, modifier or 0 end
     end
   end
   if GetNumSkillLines and GetSkillLineInfo then
     for index = 1, GetNumSkillLines() do
-      local name, isHeader, _, rank = GetSkillLineInfo(index);
-      if not isHeader and name == skill.name then return rank end
+      local name, isHeader, _, rank, _, modifier, maxRank = GetSkillLineInfo(index);
+      if not isHeader and name == skill.name then return rank, maxRank, modifier or 0 end
     end
   end
   return nil;
+end
+ns.SkillRank = SkillRank; --Feat\FishingSkill.lua, with { skillLine, name }
+
+-- True when the character has the skill of a gathering cursor ("GatherHerbs", "Mine", "Skin"), so the
+-- settings page shows its Skills row.
+function ns.SkillKnown(cursorName)
+  local skill = SKILLS[cursorName];
+  local rank = skill and SkillRank(skill);
+  return rank ~= nil and rank > 0;
 end
 
 -- The entry ID in a game object's GUID ("GameObject-0-1-0-12-1731-0000C2F4A1"), or nil.
@@ -149,9 +202,9 @@ local function Corrected(seen, yellow, green, grey)
 end
 
 -- The node's thresholds before any seen color: the usual rule or the node's own from the data.
-local function DataThresholds(required, colors)
+local function DataThresholds(required, colors, skill)
   if colors then return colors[1], colors[2], colors[3] end
-  return required + YELLOW_AT, required + GREEN_AT, required + GREY_AT;
+  return required + YELLOW_AT, required + GreenAt(skill), required + GREY_AT;
 end
 
 local function LevelAt(rank, yellow, green, grey)
@@ -164,13 +217,18 @@ function ns.SkillUpFor(cursorName, guid, name)
   local skill = CLIENT and SKILLS[cursorName];
   if not skill then return nil end
   local required, source, entry, colors = Required(skill, guid, name);
-  local rank = SkillRank(skill);
-  local info = { required = required, source = source, entry = entry, rank = rank };
+  local rank, maxRank = SkillRank(skill);
+  local info = { required = required, source = source, entry = entry, rank = rank, max_rank = maxRank };
   if not (required and rank) or rank < required then return nil, info end
   local nodes = skill.nodes and SeenNodes(skill);
   name = Accessible(name);
   local seen = nodes and name and nodes[EnglishNodeName(name)];
-  info.level = LevelAt(rank, Corrected(seen, DataThresholds(required, colors)));
+  info.level = LevelAt(rank, Corrected(seen, DataThresholds(required, colors, skill)));
+  -- A skill at its current maximum can't rise, so Hide at Max Skill leaves the icon out.
+  if maxRank and maxRank > 0 and rank >= maxRank and EnhancedSoftInteractDB.skillUpHideMaxed then
+    info.maxed = true;
+    return nil, info;
+  end
   return info.level, info;
 end
 
@@ -244,7 +302,7 @@ function ns.SkillColorReport()
       if required then
         seenNodes = seenNodes + 1;
         local colors = ClientColors(ns.gatherSkill[skill.nodes].colors[title]);
-        local yellow, green, grey = DataThresholds(required, colors);
+        local yellow, green, grey = DataThresholds(required, colors, skill);
         local wrong = {};
         for rank, level in pairs(seen) do
           local expected = rank < required and "Red" or LevelAt(rank, yellow, green, grey) or "Trivial";
@@ -269,7 +327,7 @@ function ns.SkillColorReport()
   for _, skill in pairs(SKILLS) do
     if skill.nodes then ranks[skill.nodes] = SkillRank(skill) or false; end
   end
-  return { client = CLIENT, ranks = ranks, rule = Thresholds(YELLOW_AT, GREEN_AT, GREY_AT), seen_nodes = seenNodes,
+  return { client = CLIENT, ranks = ranks, rule = Thresholds(YELLOW_AT, NODE_GREEN_AT, GREY_AT), seen_nodes = seenNodes,
     nodes = list };
 end
 

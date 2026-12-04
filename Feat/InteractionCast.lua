@@ -9,7 +9,17 @@ local END_EVENT_GRACE = 0.25; --Food Crate success arrived 50 ms after the adver
 local PROFESSION_SPELLS = { ["cursor skin"] = 8613, ["cursor gatherherbs"] = 2368, ["cursor mine"] = 2576,
   ["cursor axe"] = 1239682 }; --Woodchopping, Retail's lumber
 local OPENING_SPELL = 6478;
-local attempt, sent, active, clicked;
+-- Fishing is a channel that starts before its bobber exists, so it joins the bobber once the HUD shows it.
+-- Its bar counts down like the game's channel bar. The game says how it ended: fishing loot is a catch
+-- (success), "No fish are hooked." a click before the bite (interrupt) and "Your fish got away!" a bite
+-- that got away (escaped). Nothing says a channel was cancelled, so one that stops more than
+-- FISH_CANCELLED_BEFORE before its end plays the interruption at once; a catch or got-away message within
+-- FISH_RESULT_WAIT after it replaces that (lateResult). A channel that ran out waits FISH_RESULT_WAIT for a
+-- result, holding its bar, and otherwise just clears.
+local FISHING_SPELL = 7620; --each rank has its own ID, so casts match its name
+local FISH_RESULT_WAIT = 0.5;
+local FISH_CANCELLED_BEFORE = 1;
+local attempt, sent, active, clicked, lateResult;
 local watcher = CreateFrame("Frame");
 watcher:Hide();
 
@@ -45,9 +55,10 @@ local function SupportedSpell(action, id)
 end
 
 local function Visible()
-  if not active then return false end
+  if not active or (active.fishing and not active.objectGUID) then return false end
   local db = EnhancedSoftInteractDB;
-  if not db.enabled or not db.castBarEnabled or frame.inEditMode or frame.sampleName or not frame:IsShown() then
+  if not db.enabled or not db.castBarEnabled or frame.inEditMode or frame.sampleName or not frame:IsShown()
+      or not ns.SkillCastBarShown(active.fishing and "fishing" or active.action) then
     return false;
   end
   -- Looking away mid-cast clears the target: the bar keeps animating while the HUD fades out.
@@ -57,7 +68,30 @@ local function Visible()
 end
 
 local function Progress()
-  return math.max(0, math.min(1, (GetTime() - active.startTime) / (active.endTime - active.startTime)));
+  local now = active.stoppedAt or GetTime();
+  local done = math.max(0, math.min(1, (now - active.startTime) / (active.endTime - active.startTime)));
+  if active.fishing then return 1 - done end
+  return done;
+end
+
+-- A Fishing channel takes the bobber the HUD shows as its object, and moves to a newer one the HUD shows
+-- later: the first one can be another player's bobber. The bobber the HUD showed when the channel started
+-- belongs to an earlier cast, so it never counts.
+local function JoinBobber()
+  if not (active and active.fishing) then return end
+  local guid = frame.lastTarget;
+  if guid and guid == active.objectGUID then active.lostAt = nil; return end
+  if guid and ns.IsFishingBobber(guid) and guid ~= active.oldBobber and not frame.fadingOut then
+    active.objectGUID, active.colorKey, active.lostAt = guid, frame.colorKey, nil;
+  end
+end
+
+-- Seconds the HUD waits before fading out after it lost the bobber of a Fishing channel: the bobber goes a
+-- moment before the game says how the cast ended, and the outcome should play on the HUD, not on its fade.
+function ns.FishingResultWait()
+  if not (active and active.fishing and active.objectGUID) then return 0 end
+  active.lostAt = active.lostAt or GetTime();
+  return math.max(0, active.lostAt + FISH_RESULT_WAIT - GetTime());
 end
 
 -- Auto Hide Default Cast Bar: while the HUD shows a tracked cast, the game's player cast bars go transparent.
@@ -102,11 +136,12 @@ local function UpdateGameCastBar()
 end
 
 function ns.RefreshInteractionCastBar()
+  JoinBobber();
   UpdateGameCastBar();
   if not Visible() then ns.CastBar.Hide(frame, not active); return end
   ns.CastBar.Paint(frame, ns.GetTypeColor(active.colorKey, false));
   ns.CastBar.SetProgress(frame, Progress());
-  ns.CastBar.SetTimer(frame, active.endTime - GetTime());
+  ns.CastBar.SetTimer(frame, active.endTime - (active.stoppedAt or GetTime()));
 end
 
 function ns.InteractionCastSnapshot()
@@ -122,7 +157,8 @@ local function Changed(reason)
   if ns.DebugInteractionCast then ns.DebugInteractionCast(reason, ns.InteractionCastSnapshot()); end
 end
 
-local function Clear(reason)
+-- kind, for a Fishing channel: the outcome its result calls for.
+local function Clear(reason, kind)
   attempt, sent, clicked = nil, nil, nil;
   watcher:Hide();
   if not active then
@@ -133,7 +169,7 @@ local function Clear(reason)
   end
   -- Success and interruption each play their style's outcome on the original object.
   -- Expiry, superseding casts and quiet failures simply clear the bar.
-  local kind = reason == "UNIT_SPELLCAST_SUCCEEDED" and "success"
+  kind = kind or reason == "UNIT_SPELLCAST_SUCCEEDED" and "success"
     or (reason == "UNIT_SPELLCAST_INTERRUPTED" or reason == "UNIT_SPELLCAST_FAILED") and "interrupt";
   local guid, progress = kind and Visible() and active.objectGUID, Progress();
   if guid then ReleaseGameCastBar(); end
@@ -159,13 +195,74 @@ local function ClaimClickedCast()
   local guid, name, action = Target();
   if not guid or name ~= clicked.name or not SupportedSpell(action, clicked.spellID)
       or frame.inEditMode or frame.outOfRange or frame.requirementText then return end
-  active = { objectGUID = guid, castGUID = clicked.castGUID, spellID = clicked.spellID,
+  active = { objectGUID = guid, castGUID = clicked.castGUID, spellID = clicked.spellID, action = action,
     name = castName, colorKey = frame.colorKey, startTime = startTime, endTime = endTime };
   clicked = nil;
   Changed("started");
 end
 
+local function IsFishing(spellID)
+  local fishing = Accessible(C_Spell.GetSpellName(FISHING_SPELL));
+  return fishing ~= nil and type(spellID) == "number" and Accessible(C_Spell.GetSpellName(spellID)) == fishing;
+end
+
+-- The outcome a UI message calls for during a Fishing channel, by its text or its message type's name.
+local FISH_MESSAGES = { ERR_FISH_ESCAPED = "escaped", ERR_FISH_NOT_HOOKED = "interrupt" };
+local function FishMessage(messageType, message)
+  for name, kind in pairs(FISH_MESSAGES) do
+    if not issecretvalue(message) and _G[name] and message == _G[name] then return kind end
+  end
+  if issecretvalue(messageType) or not GetGameMessageInfo then return nil end
+  local ok, name = pcall(GetGameMessageInfo, messageType);
+  return ok and not issecretvalue(name) and FISH_MESSAGES[name] or nil;
+end
+
+local function StartFishing(castGUID, spellID)
+  local _, _, _, startMS, endMS = UnitChannelInfo("player");
+  startMS, endMS = Accessible(startMS), Accessible(endMS);
+  if type(startMS) ~= "number" or type(endMS) ~= "number" or endMS <= startMS then return end
+  local shown = frame.lastTarget;
+  lateResult = nil;
+  active = { fishing = true, castGUID = castGUID, spellID = spellID, startTime = startMS / 1000, endTime = endMS / 1000,
+    oldBobber = shown and ns.IsFishingBobber(shown) and shown or nil };
+  watcher:Show();
+  JoinBobber();
+  Changed("started");
+end
+
+-- The outcome a fishing result event calls for: success for fishing loot, or the message's kind.
+local function FishResult(event, ...)
+  if event == "LOOT_READY" then return IsFishingLoot and IsFishingLoot() and "success" or nil end
+  if event == "UI_ERROR_MESSAGE" or event == "UI_INFO_MESSAGE" then return FishMessage(...) end
+end
+
+local function FishingEvent(event, ...)
+  local isResult = event == "LOOT_READY" or event == "UI_ERROR_MESSAGE" or event == "UI_INFO_MESSAGE";
+  if not isResult then return false end
+  if lateResult then
+    -- A result just after an early stop: the cast wasn't cancelled, so its real outcome replaces the
+    -- interruption, which still shows while the HUD shows that bobber or nothing.
+    local kind = FishResult(event, ...);
+    if kind and kind ~= "interrupt" and GetTime() < lateResult.untilTime then
+      local guid = lateResult.objectGUID;
+      lateResult = nil;
+      if ns.CastBar.OutcomeRemaining(frame) > 0 and (frame.lastTarget == nil or frame.lastTarget == guid) then
+        ns.CastBar.Outcome(frame, guid, kind, 1);
+      end
+      if ns.DebugInteractionCast then ns.DebugInteractionCast("late_" .. kind, ns.InteractionCastSnapshot()); end
+    end
+    return true;
+  end
+  if not (active and active.fishing) then return false end
+  local kind = FishResult(event, ...);
+  if kind == "success" then Clear("fish_caught", kind);
+  elseif kind then Clear(kind == "escaped" and "fish_escaped" or "fish_not_hooked", kind); end
+  return true;
+end
+
 watcher:SetScript("OnEvent", function(_, event, unit, value, spellID, sentSpellID)
+  if FishingEvent(event, unit, value) then return end
+  if event == "LOOT_READY" or event == "UI_ERROR_MESSAGE" or event == "UI_INFO_MESSAGE" then return end
   if event == "PLAYER_SOFT_TARGET_INTERACTION" then
     attempt, sent = nil, nil;
     if not EnhancedSoftInteractDB.enabled or frame.inEditMode or frame.outOfRange or frame.requirementText then return end
@@ -177,7 +274,44 @@ watcher:SetScript("OnEvent", function(_, event, unit, value, spellID, sentSpellI
   end
   if event == "PLAYER_ENTERING_WORLD" then Clear("world_changed"); return end
   if Accessible(unit) ~= "player" then return end
-  if event == "UNIT_SPELLCAST_CHANNEL_START" then Clear("superseded"); return end
+  if event == "UNIT_SPELLCAST_CHANNEL_START" then
+    Clear("superseded");
+    local id = Accessible(spellID);
+    if EnhancedSoftInteractDB.enabled and IsFishing(id) then StartFishing(Accessible(value), id); end
+    return;
+  end
+  if event == "UNIT_SPELLCAST_CHANNEL_UPDATE" then
+    if active and active.fishing and not active.stoppedAt then
+      local _, _, _, startMS, endMS = UnitChannelInfo("player");
+      startMS, endMS = Accessible(startMS), Accessible(endMS);
+      if type(startMS) == "number" and type(endMS) == "number" and endMS > startMS then
+        active.startTime, active.endTime = startMS / 1000, endMS / 1000;
+        Changed("delayed");
+      end
+    end
+    return;
+  end
+  if event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+    if active and active.fishing and not active.stoppedAt then
+      active.stoppedAt = GetTime();
+      if active.stoppedAt < active.endTime - FISH_CANCELLED_BEFORE then
+        -- Stopped early with no result yet: cancelled (moving, Escape, another spell), unless a catch or a
+        -- got-away message follows within FISH_RESULT_WAIT, which then replaces the interruption.
+        local guid = active.objectGUID;
+        Clear("channel_stopped", "interrupt");
+        lateResult = guid and { objectGUID = guid, untilTime = GetTime() + FISH_RESULT_WAIT } or nil;
+        return;
+      end
+      -- Ran out: hold the bar a moment for a result, which may come after the stop.
+      Changed("channel_stopped");
+    end
+    return;
+  end
+  if active and active.fishing then
+    -- Moving or another cast interrupts the channel; its other events say nothing about the catch.
+    if event == "UNIT_SPELLCAST_INTERRUPTED" and IsFishing(Accessible(spellID)) then Clear(event); end
+    if event ~= "UNIT_SPELLCAST_START" and event ~= "UNIT_SPELLCAST_SENT" then return end
+  end
   if event == "UNIT_SPELLCAST_SENT" then
     sent, clicked = nil, nil;
     local targetName, castGUID = Accessible(value), Accessible(spellID);
@@ -221,12 +355,12 @@ watcher:SetScript("OnEvent", function(_, event, unit, value, spellID, sentSpellI
       ClaimClickedCast();
       return;
     end
-    local guid = Target();
+    local guid, _, action = Target();
     if not pending or pending.castGUID ~= castGUID or pending.spellID ~= id
         or GetTime() - pending.time > ATTEMPT_WINDOW or guid ~= pending.objectGUID then return end
     local name, startTime, endTime = ReadCast(castGUID, id);
     if not name or endTime <= GetTime() then return end
-    active = { objectGUID = guid, castGUID = castGUID, spellID = id,
+    active = { objectGUID = guid, castGUID = castGUID, spellID = id, action = action,
       name = name, colorKey = pending.colorKey, startTime = startTime, endTime = endTime };
     watcher:Show();
     Changed("started");
@@ -251,9 +385,11 @@ watcher:SetScript("OnUpdate", function()
     if clicked.started then ClaimClickedCast();
     elseif GetTime() - clicked.time > ATTEMPT_WINDOW then clicked = nil; end
   end
+  if active and active.stoppedAt and GetTime() - active.stoppedAt >= FISH_RESULT_WAIT then Clear("channel_ended"); end
+  if lateResult and GetTime() >= lateResult.untilTime then lateResult = nil; end
   if active and GetTime() >= active.endTime + END_EVENT_GRACE then Clear("expired"); end
   if active then ns.RefreshInteractionCastBar(); end
-  if not (attempt or sent or active or clicked) then watcher:Hide(); end
+  if not (attempt or sent or active or clicked or lateResult) then watcher:Hide(); end
 end);
 
 table.insert(ns.onLoad, function()
@@ -261,7 +397,9 @@ table.insert(ns.onLoad, function()
   watcher:RegisterEvent("PLAYER_ENTERING_WORLD");
   for _, event in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_DELAYED",
       "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_FAILED",
-      "UNIT_SPELLCAST_FAILED_QUIET", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_START" }) do
+      "UNIT_SPELLCAST_FAILED_QUIET", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_START",
+      "UNIT_SPELLCAST_CHANNEL_UPDATE", "UNIT_SPELLCAST_CHANNEL_STOP" }) do
     watcher:RegisterUnitEvent(event, "player");
   end
+  for _, event in ipairs({ "LOOT_READY", "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE" }) do watcher:RegisterEvent(event); end
 end);

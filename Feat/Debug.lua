@@ -317,28 +317,42 @@ ns.slashCommands.debug = function()
   window:SetShown(not window:IsShown());
 end
 ----
---  /esi skills: the nodes whose seen skill-up colors disagree with the data (ns.SkillColorReport in
---  Helpers\SkillUp.lua) as one JSON document in a window to copy from. Each node is on its own line, so the text stays readable in game.
+--  /esi skills and /esi fishing: reports as one JSON document in a window to copy from. /esi skills lists
+--  the nodes whose seen skill-up colors disagree with the data (ns.SkillColorReport in Helpers\SkillUp.lua),
+--  /esi fishing the catch log (ns.FishingCatchReport in Feat\FishingSkill.lua). Each entry is on its own
+--  line, so the text stays readable in game.
 ----
-local skillsWindow;
+local skillsWindow, fishingWindow;
 
-local function SkillColorJSON()
-  local report = ns.SkillColorReport();
-  local nodes = report.nodes;
-  report.nodes = nil;
+-- A report's header fields, then its list under listName with one entry per line.
+local function ReportJSON(report, format, listName)
+  local entries = report[listName];
+  report[listName] = nil;
   local version, _, _, interface = GetBuildInfo();
-  report.format, report.schema = "esi-skill-colors", 1;
+  report.format, report.schema = format, 1;
   report.build, report.interface = version, interface;
   report.exported = date("!%Y-%m-%dT%H:%M:%SZ");
   local lines = {};
-  for i, node in ipairs(nodes) do lines[i] = log.JSON(node); end
+  for i, entry in ipairs(entries) do lines[i] = log.JSON(entry); end
   local head = log.JSON(report):sub(1, -2);
-  if #lines == 0 then return head .. ',"nodes":[]}', nodes, report.seen_nodes end
-  return head .. ',\n"nodes":[\n' .. table.concat(lines, ",\n") .. "\n]}", nodes, report.seen_nodes;
+  if #lines == 0 then return head .. ',"' .. listName .. '":[]}', entries end
+  return head .. ',\n"' .. listName .. '":[\n' .. table.concat(lines, ",\n") .. "\n]}", entries;
 end
 
-local function CreateSkillsWindow()
-  local w = CreateFrame("Frame", "EnhancedSoftInteractSkills", UIParent, "ButtonFrameBaseTemplate");
+local function SkillColorJSON()
+  local report = ns.SkillColorReport();
+  local seen = report.seen_nodes;
+  local json, nodes = ReportJSON(report, "esi-skill-colors", "nodes");
+  return json, nodes, seen;
+end
+
+local function FishingCatchJSON()
+  return ReportJSON(ns.FishingCatchReport(), "esi-fishing-catches", "places");
+end
+
+-- fill returns the JSON and the line under it.
+local function CreateReportWindow(frameName, title, fill)
+  local w = CreateFrame("Frame", frameName, UIParent, "ButtonFrameBaseTemplate");
   w:Hide();
   w:SetSize(760, 480);
   w:SetPoint("CENTER");
@@ -356,7 +370,7 @@ local function CreateSkillsWindow()
   w.TitleBg:SetHeight(17);
   w.TitleBg:SetPoint("TOPLEFT", 2, -3);
   w.TitleBg:SetPoint("TOPRIGHT", -2, -3);
-  w:SetTitle("Enhanced Soft Interact Skill Colors");
+  w:SetTitle(title);
   table.insert(UISpecialFrames, w:GetName());
 
   local panel = CreateFrame("Frame", nil, w, "InsetFrameTemplate");
@@ -390,12 +404,12 @@ local function CreateSkillsWindow()
     text:HighlightText();
   end
   local function Fill()
-    local json, nodes, seen = SkillColorJSON();
+    local json, line = fill();
     w.shownText = json;
     text:SetText(json);
     text:SetCursorPosition(0);
     scroll:SetVerticalScroll(0);
-    w.count:SetText(("%d of %d seen nodes disagree with the data. Press Ctrl+C to copy."):format(#nodes, seen));
+    w.count:SetText(line);
     Select();
   end
   local function Button(value, width, x)
@@ -420,8 +434,22 @@ local function CreateSkillsWindow()
   return w;
 end
 
-ns.SkillColorJSON = SkillColorJSON; --for the test tools
+ns.SkillColorJSON, ns.FishingCatchJSON = SkillColorJSON, FishingCatchJSON; --for the test tools
 ns.slashCommands.skills = function()
-  skillsWindow = skillsWindow or CreateSkillsWindow();
+  skillsWindow = skillsWindow or CreateReportWindow("EnhancedSoftInteractSkills", "Enhanced Soft Interact Skill Colors",
+    function()
+      local json, nodes, seen = SkillColorJSON();
+      return json, ("%d of %d seen nodes disagree with the data. Press Ctrl+C to copy."):format(#nodes, seen);
+    end);
   skillsWindow:SetShown(not skillsWindow:IsShown());
+end
+-- Forever only, where the fishing data and its catch log exist.
+ns.slashCommands.fishing = function()
+  if not ns.FishingCatchReport then return end
+  fishingWindow = fishingWindow or CreateReportWindow("EnhancedSoftInteractFishing", "Enhanced Soft Interact Fishing Catches",
+    function()
+      local json, places = FishingCatchJSON();
+      return json, ("%d places with logged catches. Press Ctrl+C to copy."):format(#places);
+    end);
+  fishingWindow:SetShown(not fishingWindow:IsShown());
 end

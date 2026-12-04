@@ -19,7 +19,9 @@ local PICK_POCKET = 921;
 local ICON = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\PickPocket]];
 local COLOR_KEY = "Cursor PickPocket"; --Data\CursorData.lua
 local UNABLE_KEY = "Cursor UnablePickPocket"; --grey, like any Unable cursor
-local HUMANOID = 7; --UnitCreatureType's second value
+-- UnitCreatureType's second value: Humanoid and Undead. Undead humanoids carry pockets too; an undead NPC
+-- without them answers the cast with the game's own error.
+local PICKABLE_TYPES = { [6] = true, [7] = true };
 local ERR_ALREADY_PICKED = 696; --UI_ERROR_MESSAGE's first value
 local SOFT_ENEMY_BOTH = 3;
 -- Loot or the error arrives in the same frame as the cast; this leaves room for a slow server.
@@ -69,7 +71,6 @@ end
 -- The soft enemy's GUID when it can be picked, else nil.
 local function Candidate()
   if not Active() then return nil end
-  if UnitExists("softinteract") then return nil end --the soft interact target comes first
   local unit = "softenemy";
   if Known(UnitExists(unit)) ~= true then return nil end
   local guid = Known(UnitGUID(unit));
@@ -78,7 +79,7 @@ local function Candidate()
   -- NPCs in combat, even ones another player tagged, can still be picked.
   if Known(UnitCanAttack("player", unit)) ~= true then return nil end
   local _, typeID = UnitCreatureType(unit);
-  if Known(typeID) ~= HUMANOID then return nil end
+  if not PICKABLE_TYPES[Known(typeID) or 0] then return nil end
   return guid;
 end
 
@@ -103,14 +104,35 @@ local function UpdateRange(guid)
   end
 end
 
--- What the HUD shows for the current Pick Pocket target, in the shape ns.ResolveTarget returns, or nil.
--- A picked NPC stays, greyed out with a status line, like a node that needs a profession: the line replaces
--- "Move closer", and range still dims and darkens the HUD.
-function ns.PickPocketTarget()
+-- While stealthed, Pick Pocket and the soft interact target are weighed (pickWins, which the interact key
+-- follows too). Higher wins:
+--   4  an NPC not picked yet, in range
+--   3  a soft interact target that can be used now
+--   2  an NPC not picked yet, out of range
+--   1  a soft interact target that can't be used: out of range, a requirement (a herb without Herbalism),
+--      or an Unable cursor
+--   0  an NPC already picked
+local pickWins = false;
+local function InteractRank(target)
+  if target.outOfRange or target.requirementText or ns.IsUnableKey(target.iconKey) then return 1 end
+  return 3;
+end
+
+-- What the HUD shows for the current Pick Pocket target, in the shape ns.ResolveTarget returns, or nil when
+-- there is none or the resolved soft interact target (soft) ranks higher. A picked NPC stays, greyed out
+-- with a status line, like a node that needs a profession: the line replaces "Move closer", and range still
+-- dims and darkens the HUD.
+function ns.PickPocketTarget(soft)
+  pickWins = false;
   local guid = Candidate();
   if not guid then return nil end
   if guid ~= shownGUID then UpdateRange(guid); end
   local done = picked[guid] or false;
+  if soft then
+    local rank = done and 0 or (inRange and 4 or 2);
+    if rank < InteractRank(soft) then return nil end
+  end
+  pickWins = true;
   local key = done and UNABLE_KEY or COLOR_KEY;
   local outOfRange = not inRange;
   return { name = UnitName("softenemy"), knownTarget = guid, hasCursor = true, iconSource = "pick_pocket",
@@ -155,12 +177,14 @@ local function SetBinding(on)
   boundKeys = signature;
 end
 
--- True while the interact key should cast Pick Pocket: active, with a soft enemy and no soft interact
--- target. That covers enemies the HUD doesn't show, such as a picked NPC or a beast, because the game's
--- interact key attacks an enemy, and SoftTargetEnemy 3 gives the keyboard a soft enemy it wouldn't have.
--- Pick Pocket on those only brings the game's error.
+-- True while the interact key should cast Pick Pocket: active, with a soft enemy, and either no soft
+-- interact target or a Pick Pocket target that outranks it. With no soft interact target that covers
+-- enemies the HUD doesn't show, such as a picked NPC or a beast, because the game's interact key attacks an
+-- enemy, and SoftTargetEnemy 3 gives the keyboard a soft enemy it wouldn't have. Pick Pocket on those only
+-- brings the game's error.
 local function KeyCastsPickPocket()
-  if not Active() or ns.frame.inEditMode or UnitExists("softinteract") then return false end
+  if not Active() or ns.frame.inEditMode then return false end
+  if ns.HasSoftInteract() and not pickWins then return false end
   return Known(UnitExists("softenemy")) == true;
 end
 
@@ -193,11 +217,12 @@ local function Refresh()
   if guid then UpdateRange(guid); else shownGUID = nil; end
   local done = guid and picked[guid] or false;
   local signature = guid and (guid .. "|" .. tostring(inRange) .. "|" .. tostring(done)) or nil;
-  SetBinding(KeyCastsPickPocket());
-  if signature == lastSignature then return end
-  lastSignature = signature;
-  local soft = UnitGUID("softinteract");
-  if ns.OnSoftInteractChanged then ns.OnSoftInteractChanged(soft, soft, true); end
+  if signature ~= lastSignature then
+    lastSignature = signature;
+    local soft = UnitGUID("softinteract");
+    if ns.OnSoftInteractChanged then ns.OnSoftInteractChanged(soft, soft, true); end
+  end
+  SetBinding(KeyCastsPickPocket()); --after the core has weighed the targets again (pickWins)
 end
 
 local function MarkPicked(guid)

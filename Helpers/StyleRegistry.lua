@@ -85,9 +85,30 @@ function ns.styles.Font(db) return ns.languageFont or ns.styles.Get().Font(db) e
 
 function ns.styles.ShowIcon(db) return db[ns.styles.Get().showIconKey] end
 
-function ns.styles.NameMinWidth(db)
-  return ns.styles.Size(db).nameMinWidth;
+-- The name column's width limits. The Minimum Width and Maximum Width sliders (saved as hudMinWidth and
+-- hudMaxWidth) hold a width as the style's Normal table gives it, nil meaning the style's own; Small and
+-- Large scale it like their own widths.
+local PROFILE_WIDTH = { hudMinWidth = "nameMinWidth", hudMaxWidth = "nameMaxWidth" };
+
+-- The style's own width for a slider, and the slider's value: the saved width, or the style's own.
+function ns.styles.StyleNameWidth(key) return ns.styles.Get().sizes.normal[PROFILE_WIDTH[key]] end
+function ns.styles.NameWidthSetting(db, key)
+  return type(db[key]) == "number" and db[key] or ns.styles.StyleNameWidth(key);
 end
+
+local function NameWidth(db, key)
+  local profileKey = PROFILE_WIDTH[key];
+  local size = ns.styles.Size(db);
+  if type(db[key]) ~= "number" then return size[profileKey] end
+  return db[key] * size[profileKey] / ns.styles.Get().sizes.normal[profileKey];
+end
+
+function ns.styles.NameMinWidth(db) return NameWidth(db, "hudMinWidth") end
+function ns.styles.NameMaxWidth(db) return math.max(ns.styles.NameMinWidth(db), NameWidth(db, "hudMaxWidth")) end
+
+-- Extend Cast Bar (castBarExtend) starts the bar at the interaction icon's left edge, for styles whose line
+-- is longer than the name column (InstantSpan, Level-Up Line).
+function ns.styles.CastBarExtendable() return ns.styles.Get().InstantSpan ~= nil end
 
 -- The name's height above the HUD center. amount (0 to 1) is how far a status line has faded in; the
 -- name rises with it to make room.

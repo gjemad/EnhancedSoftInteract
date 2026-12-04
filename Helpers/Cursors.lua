@@ -64,6 +64,15 @@ function ns.CrosshairAtlasFor(cursorName)
   return C_Texture.GetAtlasInfo(atlas) and atlas or nil;
 end
 
+-- The Fishing Bobber, by the game object ID in its GUID. The game gives it the generic Interact cog, so the
+-- HUD (HUD\Display.lua) and its nameplate (Feat\ObjectNames.lua) draw the Fishing crosshair's hook instead.
+local BOBBER = 35591;
+function ns.IsFishingBobber(guid)
+  if not guid or issecretvalue(guid) then return false end
+  local unitType, _, _, _, _, id = strsplit("-", guid);
+  return unitType == "GameObject" and tonumber(id) == BOBBER;
+end
+
 function ns.IconArtOffset(icon, key, fromFileID)
   local atlas = icon:GetAtlas();
   if issecretvalue(atlas) then return nil end

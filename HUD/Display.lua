@@ -1,8 +1,13 @@
 local _, ns = ...;
 local ColorKeyFor = ns.ColorKeyFor;
 
--- Range opacity is shared by every HUD.
+-- Range opacity is shared by every HUD. Only a target out of range dims: one that can't be used in reach
+-- (a locked chest, another player's portal) keeps its text fully visible and shows it only by its grey
+-- color and key.
 local IN_RANGE_ALPHA, OUT_OF_RANGE_ALPHA = 1, 0.75;
+local function TargetAlpha(outOfRange)
+  return outOfRange and OUT_OF_RANGE_ALPHA or IN_RANGE_ALPHA;
+end
 
 -- What the HUD shows: the soft target (OnSoftTargetChanged and OnSoftTargetCleared), or a sample in
 -- Edit Mode and the settings preview. This part also applies a style or setting change to everything
@@ -16,7 +21,7 @@ function ns.SetupDisplay(hud)
   -- uses too, else the classic Interface\Cursor file, whose art sits in the top-left corner (the mouse
   -- hotspot).
   local function ShowCursor(name)
-    frame.iconFromFileID, frame.iconScale = false, nil;
+    frame.iconFromFileID, frame.iconScale, frame.iconArtKey = false, nil, nil;
     frame.icon:SetDesaturated(false);
     local atlas = ns.CrosshairAtlasFor(name);
     if atlas then
@@ -32,31 +37,44 @@ function ns.SetupDisplay(hud)
     -- A live cast keeps animating through the fade-out, and a finished cast keeps its outcome.
     if frame == ns.frame then ns.RefreshInteractionCastBar();
     else ns.CastBar.Hide(frame); end
-    -- A running interact pulse or cast outcome finishes before the fade-out (looting clears the target at once).
-    local wait = math.max(frame.pulseUntil - GetTime(), ns.CastBar.OutcomeRemaining(frame));
+    -- A running interact pulse or cast outcome finishes before the fade-out (looting clears the target at once),
+    -- and a Fishing channel whose bobber went gets a moment for its result. Each wait is checked again when it
+    -- ends, since the result can start an outcome during it.
     local token = frame.fadeToken;
     local function FadeOut()
-      if token == frame.fadeToken and frame:IsShown() and not frame.fadingOut then
-        hud.rangeFade:Stop();
-        hud.FadeTo(0, select(2, hud.GetFadeTimes()), true);
-      end
+      if token ~= frame.fadeToken or not frame:IsShown() or frame.fadingOut then return end
+      local wait = math.max(frame.pulseUntil - GetTime(), ns.CastBar.OutcomeRemaining(frame));
+      if frame == ns.frame and ns.FishingResultWait then wait = math.max(wait, ns.FishingResultWait()); end
+      if wait > 0 then C_Timer.After(wait, FadeOut); return end
+      hud.rangeFade:Stop();
+      hud.FadeTo(0, select(2, hud.GetFadeTimes()), true);
     end
-    if wait > 0 then C_Timer.After(wait, FadeOut); else FadeOut(); end
+    FadeOut();
   end
 
   -- Shows a resolved target: the soft interact target, or a Pick Pocket target (Feat\PickPocket.lua).
-  local function ApplyTarget(target)
+  -- recheck is a range watcher check of the target already shown, which for a secret GUID (no knownTarget)
+  -- is the only way to know it is the same one.
+  local function ApplyTarget(target, recheck)
     frame.targetState = target;
     frame.iconSource, frame.iconFromFileID = target.iconSource, target.iconFromFileID;
     frame.inRangeTarget = target.inRangeTarget;
     if target.overrideCursor then ShowCursor(target.overrideCursor); end
+    -- Another cursor's art in the target's own color (the bobber's hook, a locked object's padlock), redrawn on every resolve because
+    -- reading the cursor draws the game's art. iconArtKey gives AnchorIcon that art's offsets.
+    frame.iconArtKey = nil;
+    if target.iconCursor then
+      local name = (ns.IsUnableKey(target.iconKey) and "Unable" or "") .. target.iconCursor;
+      if ns.CrosshairAtlasFor(name) then frame.iconArtKey = ShowCursor(name); end
+    end
     -- Cursor refreshes supply the artwork; the current style and option own its visibility.
     frame.icon:SetShown(ns.styles.ShowIcon(EnhancedSoftInteractDB));
     hud.SetName(target.name);
     local knownTarget, iconKey, outOfRange = target.knownTarget, target.iconKey, target.outOfRange;
     local signature = target.signature;
-    if knownTarget and knownTarget == frame.lastTarget and signature == frame.lastSignature
-        and frame:IsShown() and not frame.fadingOut then
+    local sameTarget = knownTarget and knownTarget == frame.lastTarget
+      or (recheck and not knownTarget and frame.lastSecret);
+    if sameTarget and signature == frame.lastSignature and frame:IsShown() and not frame.fadingOut then
       -- The same cursor can arrive as different artwork, with different centering offsets.
       hud.AnchorIcon();
       return target, false;
@@ -65,19 +83,22 @@ function ns.SetupDisplay(hud)
     -- It's a switch when the visible frame changes to another target or another action, not only its range.
     local action = target.action;
     local visible = frame:IsShown() and not frame.fadingOut;
-    local switched = visible and (action ~= frame.lastAction or not knownTarget or knownTarget ~= frame.lastTarget);
+    local switched = visible and (action ~= frame.lastAction or not sameTarget);
     frame.lastTarget, frame.lastSignature, frame.lastAction = knownTarget, signature, action;
+    frame.lastSecret = knownTarget == nil;
 
     -- A visible HUD dims or brightens with its status transition. A short fade-in time
     -- would otherwise drop it from 1 to 0.75 in about 0.02 seconds while the colors still blend.
-    local toAlpha = outOfRange and OUT_OF_RANGE_ALPHA or IN_RANGE_ALPHA;
+    local toAlpha = TargetAlpha(outOfRange, iconKey);
     local fromAlpha = hud.CurrentAlpha();
     hud.rangeFade:Stop();
     frame.fader:Stop(); --settle native animation state before painting the new status
     hud.StopSwitchAnim();
     frame.fadingOut = false;
     frame.colorKey, frame.outOfRange = iconKey, outOfRange;
-    frame.requirementText, frame.skillUp = target.requirementText, target.skillUp;
+    frame.requirementText, frame.hintText, frame.skillUp = target.requirementText, target.hintText, target.skillUp;
+    frame.plateStatus = target.plateStatus; --a status line the nameplate shows instead (Feat\ObjectNames.lua)
+    frame.objective, frame.titleText = target.objective, target.titleText;
     hud.UpdateLayout(visible and not switched);
     hud.AnchorIcon();
     hud.SetTypeColor(visible); --blend while the frame is up, set at once when it fades in
@@ -93,12 +114,19 @@ function ns.SetupDisplay(hud)
     return target, true;
   end
 
-  local function OnSoftTargetChanged(newTarget)
+  -- Resolves the soft interact target without showing it, so the core can weigh it against a Pick Pocket
+  -- target first. Reading the cursor draws it on the icon.
+  local function ResolveSoftTarget(newTarget)
     -- A spell icon before this one may have left its crop and size.
     frame.icon:SetTexCoord(0, 1, 0, 1);
     frame.icon:SetDesaturated(false);
     frame.iconScale = nil;
-    return ApplyTarget(ns.ResolveTarget(frame.icon, newTarget, frame.inRangeTarget));
+    return ns.ResolveTarget(frame.icon, newTarget, frame.inRangeTarget);
+  end
+
+  -- Shows the soft interact target, resolved by ResolveSoftTarget or here.
+  local function OnSoftTargetChanged(newTarget, recheck, resolved)
+    return ApplyTarget(resolved or ResolveSoftTarget(newTarget), recheck);
   end
 
   -- A spell icon fills its whole square, unlike the cursor art around it, so it draws smaller.
@@ -133,7 +161,7 @@ function ns.SetupDisplay(hud)
     hud.SetTypeColor(false);
     if not hud.statusTween:GetScript("OnUpdate") then hud.PaintStatus(frame.statusAmount or 0); end
     if not hud.rangeFade:GetScript("OnUpdate") and not frame.fader:IsPlaying() then
-      frame:SetAlpha(frame.outOfRange and OUT_OF_RANGE_ALPHA or IN_RANGE_ALPHA);
+      frame:SetAlpha(TargetAlpha(frame.outOfRange, frame.colorKey));
     end
   end
   frame.switchAnim:SetScript("OnFinished", SettleAppearance);
@@ -156,6 +184,17 @@ function ns.SetupDisplay(hud)
     if changed then SettleAppearance(); end
   end
 
+  -- Shows a sample's cursor and returns its color key. The bobber sample draws the fish hook in its own
+  -- color, like ApplyTarget does for the real bobber.
+  local function ShowSampleCursor(name, cursor)
+    local key = ShowCursor(cursor);
+    if ns.IsFishingSample(name) then
+      local hook = (ns.IsUnableKey(key) and "Unable" or "") .. "Fishing";
+      if ns.CrosshairAtlasFor(hook) then frame.iconArtKey = ShowCursor(hook); end
+    end
+    return key;
+  end
+
   -- Shows a preview target in Edit Mode: a name, a cursor by name ("Skin", "UnableGatherHerbs") and an
   -- optional requirement line, fully visible and in range.
   local function ShowSample(name, cursor, requirementText)
@@ -170,8 +209,10 @@ function ns.SetupDisplay(hud)
     hud.SetName(name);
     -- Gathering samples get a skill-up icon, which a missing profession hides as on a real target.
     frame.sampleSkillUp = ns.SampleSkillUp(cursor);
-    frame.requirementText, frame.skillUp = requirementText, not requirementText and frame.sampleSkillUp or nil;
-    frame.colorKey, frame.outOfRange = ShowCursor(cursor), false;
+    frame.requirementText, frame.hintText, frame.objective, frame.titleText = requirementText, nil, nil, nil;
+    frame.plateStatus = nil;
+    frame.skillUp = not requirementText and frame.sampleSkillUp or nil;
+    frame.colorKey, frame.outOfRange = ShowSampleCursor(name, cursor), false;
     hud.SetTypeColor(true);
     hud.AnchorIcon();
     hud.UpdateKeyCap();
@@ -179,20 +220,20 @@ function ns.SetupDisplay(hud)
     hud.PlaySwitchAnim();
   end
 
-  -- The settings preview's checkboxes: shows the current sample out of range or with an unmet
-  -- requirement, using the same status transition, dimming and colors as a real target.
-  local function SetSampleState(cursor, outOfRange, requirementText, secretName)
+  -- The settings preview's checkboxes: shows the current sample out of range, with an unmet
+  -- requirement or a quest objective, using the same status transition, dimming and colors as a real target.
+  local function SetSampleState(cursor, outOfRange, requirementText, secretName, objective)
     if not frame.sampleName then return end
-    frame.sampleSecret = secretName;
+    frame.sampleSecret, frame.objective = secretName, objective;
     local visible = frame:IsShown();
     local fromAlpha = hud.CurrentAlpha();
     frame.sampleCursor, frame.outOfRange, frame.requirementText = cursor, outOfRange, requirementText;
     frame.skillUp = not requirementText and frame.sampleSkillUp or nil;
-    frame.colorKey = ShowCursor(cursor);
+    frame.colorKey = ShowSampleCursor(frame.sampleName, cursor);
     hud.UpdateLayout(visible);
     hud.AnchorIcon();
     hud.SetTypeColor(visible);
-    local toAlpha = outOfRange and OUT_OF_RANGE_ALPHA or IN_RANGE_ALPHA;
+    local toAlpha = TargetAlpha(outOfRange, frame.colorKey);
     if visible then hud.FadeRange(toAlpha, fromAlpha);
     else frame:SetAlpha(toAlpha); end
   end
@@ -211,6 +252,7 @@ function ns.SetupDisplay(hud)
   hud.ApplyAllSettings, hud.UpdateStyle = ApplyAllSettings, UpdateStyle;
   hud.ShowSample, hud.SetSampleState = ShowSample, SetSampleState;
   hud.OnSoftTargetChanged, hud.OnSoftTargetCleared = OnSoftTargetChanged, OnSoftTargetCleared;
+  hud.ResolveSoftTarget = ResolveSoftTarget;
   hud.ShowSpellTarget = ShowSpellTarget;
   hud.SettleAppearance = SettleAppearance;
 end

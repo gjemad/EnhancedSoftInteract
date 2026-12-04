@@ -7,6 +7,8 @@ local L = ns.L;
 -- close together. After a while with no soft target it widens one step. It narrows only right after the
 -- target changes and widens only while there is no target, so it never pulls the arc away from a target
 -- you are looking at. No API lists the game's candidate targets, so target changes are the measure.
+-- Only different targets count: going back to a target already counted doesn't narrow the arc, and the
+-- targets behind one narrowing don't count toward the next until the arc widens again.
 -- Feat\Targeting.lua sets the CVar from ns.DynamicArcLevel(). Its settings are in
 -- EnhancedSoftInteractDB.dynamicArc, changed in the Dynamic Interaction Arc window (Dynamic Arc Settings
 -- on the settings page, or /esi arc).
@@ -32,6 +34,7 @@ local SETTINGS = {
 
 local level; --the arc in use, 0 to 2
 local recent = {}; --soft target arrivals, oldest first: { guid, time }
+local spent = {}; --GUIDs that already narrowed the arc, cleared when it widens
 local lastStep = -math.huge; --GetTime() of the last change of level
 local noTargetSince; --GetTime() since there has been no soft target, or nil with a target
 local window;
@@ -67,6 +70,7 @@ local function SetLevel(new)
   local low, high = Bounds();
   new = math.max(low, math.min(high, new));
   if new == level then return end
+  if level and new > level then wipe(spent); end
   level = new;
   lastStep = GetTime();
   wipe(recent);
@@ -85,6 +89,7 @@ function ns.ResetDynamicArc()
   lastStep = -math.huge;
   noTargetSince = nil;
   wipe(recent);
+  wipe(spent);
 end
 
 local watcher = CreateFrame("Frame");
@@ -96,9 +101,13 @@ watcher:SetScript("OnEvent", function()
   if issecretvalue(guid) then noTargetSince = nil; return end --can't tell targets apart
   if not guid then noTargetSince = noTargetSince or now; return end
   noTargetSince = nil;
-  recent[#recent + 1] = { guid = guid, time = now };
+  if spent[guid] then return end
   local t = Saved();
-  if Distinct(now, t.window) >= t.narrowAt and now - lastStep >= t.cooldown then
+  local before = Distinct(now, t.window);
+  recent[#recent + 1] = { guid = guid, time = now };
+  local count = Distinct(now, t.window);
+  if count > before and count >= t.narrowAt and now - lastStep >= t.cooldown then
+    for _, entry in ipairs(recent) do spent[entry.guid] = true; end
     SetLevel(ns.DynamicArcLevel() - 1);
   end
 end);
@@ -136,7 +145,9 @@ end);
 local ARC_ICONS = { [0] = "ArcStraightAhead", [1] = "ArcNarrow", [2] = "ArcWide" };
 local MEDIA = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\]];
 local ROW_HEIGHT = 34;
-local WIDTH = 500;
+local WIDTH = 540;
+-- The value column fits the widest value, Straight Ahead; the slider and its right arrow end before it.
+local VALUE_WIDTH, VALUE_GAP = 100, 16;
 
 local function ArcName(arc)
   return arc == 0 and L.VALUE_ARC_STRAIGHT_AHEAD or arc == 1 and L.VALUE_ARC_NARROW or L.VALUE_ARC_WIDE;
@@ -171,8 +182,10 @@ local function CreateRow(w, item, y)
   label:SetText(data.name);
   local value = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall");
   value:SetPoint("RIGHT", -6, 0);
+  value:SetWidth(VALUE_WIDTH);
+  value:SetJustifyH("RIGHT");
   local slider = ns.CreateSettingsSlider(row, data);
-  slider:SetPoint("RIGHT", -84, 0);
+  slider:SetPoint("RIGHT", -(6 + VALUE_WIDTH + VALUE_GAP), 0);
   ns.HoverSettingsTooltip(slider, data, row);
   slider:SetScript("OnValueChanged", function(_, v)
     v = math.floor(v / item.step + 0.5) * item.step;

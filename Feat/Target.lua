@@ -11,6 +11,14 @@ local function InInteractRange()
   return UnitIsInInteractRange("softinteract");
 end
 
+-- True while there is a soft interact target of any kind. UnitExists isn't used: the interact key binding
+-- kept the key from the Fishing Bobber with it, most likely because it says false for game objects. A
+-- secret GUID still means a target.
+function ns.HasSoftInteract()
+  local guid = UnitGUID("softinteract");
+  return issecretvalue(guid) or guid ~= nil;
+end
+
 local function Accessible(value)
   if issecretvalue(value) then return nil end
   return value;
@@ -114,6 +122,275 @@ function ns.ReadTargetRange(cursor, lastInRangeTarget)
     lastInRangeTarget = lastInRangeTarget };
 end
 
+----
+--  The game's soft target tooltip, the way Plumber reads it, while Read Target Tooltip is on. GetWorldCursor
+--  returns data only while SoftTargetTooltipInteract is 1. The first line must be the target's name, so
+--  another object's tooltip is never read; a secret name (instances, combat) gives nothing. The tooltip fades
+--  a moment after it fills, and GetWorldCursor then returns nil, so the last read is kept for the same target
+--  (tooltipCache) until the target changes.
+--  The snapshot: when a new soft target with a readable name arrives and the player's value is 0, the CVar
+--  goes to 1 (Feat\HideBlizzard.lua, while ns.TooltipSnapshotActive) until the lines are read or
+--  SNAPSHOT_WAIT runs out, then back. The game draws that tooltip on GameTooltip; a fill for the snapshot
+--  target within SNAPSHOT_HIDE stays invisible (alpha 0) and gets its alpha back at the next SetOwner or
+--  when it hides. With the player's value at 1 the addon only reads, and the tooltip shows as usual.
+----
+local tooltipCache; --{ name, guid, lines }
+
+-- Read Target Tooltip. Off, the game's tooltip is the player's again, and the HUD shows nothing read from it:
+-- no quest objectives, no "Locked" or other error line.
+function ns.TargetTooltipRead(db)
+  return db and db.readTargetTooltip ~= false;
+end
+
+local function LiveTooltipLines(name)
+  if not (C_TooltipInfo and C_TooltipInfo.GetWorldCursor) then return nil end
+  local info = C_TooltipInfo.GetWorldCursor();
+  local lines = info and Accessible(info.lines);
+  if type(lines) ~= "table" or #lines < 1 or Accessible(lines[1].leftText) ~= name then return nil end
+  return lines;
+end
+
+-- The soft target tooltip's lines for this target, live or from the last read, or nil.
+local function SoftTooltipLines(name, guid)
+  if not name or issecretvalue(name) or not ns.TargetTooltipRead(EnhancedSoftInteractDB) then return nil end
+  local key = not issecretvalue(guid) and guid or nil;
+  local lines = LiveTooltipLines(name);
+  if lines then
+    tooltipCache = { name = name, guid = key, lines = lines };
+    return lines;
+  end
+  if not key then return nil end
+  local cache = tooltipCache;
+  if cache and key and cache.guid == key and cache.name == name then return cache.lines end
+  return nil;
+end
+
+local hiddenTooltip = false;
+local function ShowTooltipAgain()
+  if not hiddenTooltip then return end
+  hiddenTooltip = false;
+  GameTooltip:SetAlpha(1);
+end
+ns.ShowTargetTooltipAgain = ShowTooltipAgain;
+
+local SNAPSHOT_WAIT = 0.5; --how long the CVar may stay 1 without a read
+local SNAPSHOT_HIDE = 1; --how long after the snapshot starts a fill for its target stays invisible
+local snapshotUntil, snapshotGuid, snapshotStarted = nil, nil, 0;
+local snapshotFrame = CreateFrame("Frame");
+snapshotFrame:Hide();
+
+function ns.TooltipSnapshotActive() return snapshotUntil ~= nil end
+
+local function EndSnapshot()
+  if not snapshotUntil then return end
+  snapshotUntil = nil;
+  snapshotFrame:Hide();
+  ns.UpdateBlizzardDisplays();
+end
+
+-- Polls the tooltip each frame during a snapshot. The first read ends it and redraws the HUD with the lines.
+snapshotFrame:SetScript("OnUpdate", function()
+  local name, guid = UnitName("softinteract"), UnitGUID("softinteract");
+  if guid == snapshotGuid and name and not issecretvalue(name) and SoftTooltipLines(name, guid) then
+    EndSnapshot();
+    if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end
+  elseif GetTime() >= snapshotUntil then
+    EndSnapshot();
+  end
+end);
+
+local function StartSnapshot()
+  snapshotGuid = nil;
+  local db = EnhancedSoftInteractDB;
+  local name, guid = UnitName("softinteract"), UnitGUID("softinteract");
+  if not (db and db.enabled and ns.TargetTooltipRead(db)) or not name or not guid or issecretvalue(name)
+    or issecretvalue(guid) then EndSnapshot(); return end
+  local cache = tooltipCache;
+  if cache and cache.guid == guid and cache.name == name then EndSnapshot(); return end
+  if not snapshotUntil and GetCVar("SoftTargetTooltipInteract") ~= "0" then return end --the player's own is on
+  snapshotGuid, snapshotStarted = guid, GetTime();
+  snapshotUntil = snapshotStarted + SNAPSHOT_WAIT;
+  snapshotFrame:Show();
+  ns.UpdateBlizzardDisplays();
+end
+snapshotFrame:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED");
+snapshotFrame:SetScript("OnEvent", StartSnapshot);
+ns.EndTooltipSnapshot = EndSnapshot;
+
+if GameTooltip and GameTooltip.SetWorldCursor then
+  hooksecurefunc(GameTooltip, "SetWorldCursor", function(tooltip)
+    local db = EnhancedSoftInteractDB;
+    if not (db and db.enabled and ns.TargetTooltipRead(db)) then return end
+    local name, guid = UnitName("softinteract"), UnitGUID("softinteract");
+    if not guid or not name or issecretvalue(name) then return end
+    local lines = LiveTooltipLines(name); --only what this tooltip shows, never the kept read
+    if not lines then return end
+    tooltipCache = { name = name, guid = not issecretvalue(guid) and guid or nil, lines = lines };
+    if guid ~= snapshotGuid or GetTime() > snapshotStarted + SNAPSHOT_HIDE then return end
+    hiddenTooltip = true;
+    tooltip:SetAlpha(0);
+  end);
+  hooksecurefunc(GameTooltip, "SetOwner", ShowTooltipAgain); --the next tooltip, which SetWorldCursor sets again
+  GameTooltip:HookScript("OnHide", ShowTooltipAgain);
+end
+
+-- Why the tooltip says the object can't be used: the game's "Locked" line (measured on a Waterlogged
+-- Footlocker, Forever, 2026-10-05), else the text of its first other ErrorLine (red, line type 41), or nil.
+local ERROR_LINE = 41;
+local function TooltipError(lines)
+  local other;
+  for i = 2, #lines do
+    local text = Accessible(lines[i].leftText);
+    if text and text ~= "" then
+      if LOCKED and text == LOCKED then return LOCKED end
+      if not other and lines[i].type == ERROR_LINE then other = text; end
+    end
+  end
+  return other;
+end
+
+-- The quest objective the tooltip ends with: the line's text and color, and its last count ("3/10", or
+-- "45%" as 45 of 100) when it has one.
+-- The objective's words without counts, percentages or punctuation, to find it in the quest log, whose
+-- text can put the count elsewhere ("3/10 Cactus Apple" against the tooltip's "Cactus Apple: 3/10").
+local function ObjectiveLabel(text)
+  return (text:lower():gsub("%d+%s*/%s*%d+", ""):gsub("%d+%%", ""):gsub("[%p%s]+", " "):gsub("^ ", ""):gsub(" $", ""));
+end
+
+-- Sets the count, how far along it is and whether it's done from "3/10" or "45%" in the text.
+local function SetCount(objective, have, need, percent)
+  objective.count = percent and have .. "%" or have .. "/" .. need;
+  objective.have, objective.need = tonumber(have), tonumber(need);
+  objective.done = objective.need > 0 and objective.have >= objective.need or nil;
+  if objective.need <= 0 then objective.have, objective.need = nil, nil; end
+end
+
+local function BareName(name)
+  return type(name) == "string" and name:match("^[^%-]+") or nil;
+end
+
+-- The names of the other players in the group, without realms.
+local function GroupNames()
+  local names = {};
+  local raid = IsInRaid and IsInRaid();
+  for i = 1, raid and 40 or 4 do
+    local name = BareName(Accessible(UnitName((raid and "raid" or "party") .. i)));
+    if name then names[name] = true; end
+  end
+  names[BareName(Accessible(UnitName("player"))) or ""] = nil;
+  return names;
+end
+
+-- The player's own quest objective line: the last objective line in the tooltip that isn't a group member's.
+-- The tooltip adds group members' progress for a shared quest: as a QuestPlayer line naming the member above
+-- their objectives, or with the member's name in brackets after the objective's text ("0/1 Head of Bangalash
+-- (Name)"). The QuestTitle line above it gives the quest.
+local function OwnObjectiveLine(lines, types)
+  local objectiveType, titleType, playerType = types.QuestObjective, types.QuestTitle, types.QuestPlayer;
+  local me = BareName(Accessible(UnitName("player")));
+  local group, found, foundTitle, title, other;
+  for i = 2, #lines do
+    local line = lines[i];
+    local lineType, text = Accessible(line.type), Accessible(line.leftText);
+    if titleType and lineType == titleType then
+      title, other = line, false;
+    elseif playerType and lineType == playerType then
+      other = BareName(type(text) == "string" and text:match("^%s*(.-)%s*$")) ~= me;
+    elseif lineType == objectiveType and type(text) == "string" and text ~= "" and not other then
+      local owner = BareName(text:match("%(([^%(%)]+)%)%s*$"));
+      group = group or (owner and GroupNames());
+      local member = false;
+      if owner and owner ~= me then
+        for name in pairs(group) do
+          if owner == name or owner:sub(1, #name + 1) == name .. " " then member = true; break; end
+        end
+      end
+      if not member then found, foundTitle = line, title; end
+    end
+  end
+  return found, foundTitle;
+end
+
+-- The player's quest objective in the tooltip: the line's text and color, its last count ("3/10", or "45%"
+-- as 45 of 100) when it has one, and the quest ID from the quest heading line above it (type QuestTitle,
+-- its `id`), which lets the count follow the quest log. A quest that isn't in the player's log gives none.
+local function QuestObjective(lines)
+  local types = Enum.TooltipDataLineType;
+  if not (types and types.QuestObjective) or #lines < 2 then return nil end
+  local last, title = OwnObjectiveLine(lines, types);
+  if not last then return nil end
+  local questID = title and Accessible(title.id);
+  questID = type(questID) == "number" and questID or nil;
+  if questID and C_QuestLog and C_QuestLog.IsOnQuest and Accessible(C_QuestLog.IsOnQuest(questID)) == false then
+    return nil;
+  end
+  local text = Accessible(last.leftText);
+  local objective = { text = text, r = 1, g = 1, b = 1, label = ObjectiveLabel(text) };
+  local color = Accessible(last.leftColor);
+  if color and color.GetRGB then
+    local r, g, b = color:GetRGB();
+    if not (issecretvalue(r) or issecretvalue(g) or issecretvalue(b)) then
+      objective.r, objective.g, objective.b = r, g, b;
+    end
+  end
+  local have, need = text:match(".*%f[%d](%d+)%s*/%s*(%d+)");
+  if have then
+    SetCount(objective, have, need);
+  else
+    have = text:match(".*%f[%d](%d+)%%");
+    if have then SetCount(objective, have, "100", true); end
+  end
+  objective.questID = questID;
+  return objective;
+end
+
+-- The tooltip is read once and fades, so a count changed by looting or casting comes from the quest log:
+-- the objective with the same words in the tooltip's quest. A finished one turns grey, as in the tooltip.
+local DONE_GREY = 0.5;
+local function FollowQuestLog(objective)
+  if not (objective.questID and objective.have and C_QuestLog and C_QuestLog.GetQuestObjectives) then return end
+  local list = Accessible(C_QuestLog.GetQuestObjectives(objective.questID));
+  if type(list) ~= "table" then return end
+  for _, entry in ipairs(list) do
+    local text, have, need = Accessible(entry.text), Accessible(entry.numFulfilled), Accessible(entry.numRequired);
+    if type(text) == "string" and ObjectiveLabel(text) == objective.label and type(have) == "number"
+        and type(need) == "number" and need > 0 then
+      if have == objective.have and need == objective.need then return end
+      local percent = objective.count:find("%", 1, true) ~= nil;
+      if percent then
+        have, need = math.floor(have / need * 100 + 0.5), 100;
+        objective.text = objective.text:gsub("%d+%%", have .. "%%");
+      else
+        objective.text = objective.text:gsub("%d+%s*/%s*%d+", have .. "/" .. need);
+      end
+      SetCount(objective, tostring(have), tostring(need), percent);
+      if objective.done then objective.r, objective.g, objective.b = DONE_GREY, DONE_GREY, DONE_GREY; end
+      return;
+    end
+  end
+end
+
+-- An NPC's title ("Innkeeper"), the way Plater reads it: the second line of the unit's tooltip by GUID
+-- (one lower in colorblind mode), unless that line is the level. Titles don't change, so each NPC's is kept
+-- for the session by its GUID; game objects, secret GUIDs and secret lines give none.
+local npcTitles = {}; --GUID -> title or false
+local levelPattern;
+local function NpcTitle(guid, object)
+  if object ~= false or not guid or issecretvalue(guid) or not EnhancedSoftInteractDB.showNpcTitles then return nil end
+  if npcTitles[guid] ~= nil then return npcTitles[guid] or nil end
+  if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return nil end
+  local data = C_TooltipInfo.GetHyperlink("unit:" .. guid);
+  local lines = data and Accessible(data.lines);
+  if type(lines) ~= "table" then return nil end --not cached: the tooltip may not be ready yet
+  local line = lines[2 + (tonumber(GetCVar("colorblindMode")) or 0)];
+  local text = line and line.leftText;
+  if issecretvalue(text) then return nil end
+  levelPattern = levelPattern or (UNIT_LEVEL_TEMPLATE or "Level %d"):lower():gsub("%%d", "(.*)");
+  local title = type(text) == "string" and text ~= "" and not text:lower():match(levelPattern) and text or false;
+  npcTitles[guid] = title;
+  return title or nil;
+end
+
 function ns.ResolveTarget(icon, guid, lastInRangeTarget)
   local hasCursor = SetUnitCursorTexture(icon, "softinteract", CROSSHAIR_STYLE);
   local key, source, fromFileID;
@@ -147,23 +424,59 @@ function ns.ResolveTarget(icon, guid, lastInRangeTarget)
   local requirement = cursor and ns.RequirementFor(cursor);
   if requirement then Replace("Unable" .. cursor); end
   local outOfRange = not inRange;
-  -- A locked object keeps the generic Unable cursor at every distance, so within UnitIsInInteractRange it only
-  -- reads as unusable, without "Move closer". That range reaches a few steps past where an object can be used.
-  -- Other Unable object cursors, such as a gathering node's, mean out of range. Chests can't be opened in
-  -- combat, which gives the same cursor, so in combat the status line says so.
-  local combatText;
-  if outOfRange and unable == "Interact" and not issecretvalue(object) and object and interactRange then
-    outOfRange = false;
-    if UnitAffectingCombat("player") then combatText = ns.L.HUD_IN_COMBAT; end
+  -- The generic Unable cursor on an object doesn't say why: locked, another player's portal, or a few
+  -- steps out of reach, where UnitIsInInteractRange already says true. So within that range the object
+  -- reads as unusable (the HUD says "Unusable"), and "Move closer" shows only outside it. A "Locked" line,
+  -- or another error line, in the game's tooltip shows its text instead (dimmed outside that range). Other Unable object cursors, such as a gathering node's,
+  -- mean out of range. Chests can't be opened in combat, which gives the same cursor, so in combat the
+  -- status line says so.
+  local tooltipLines = SoftTooltipLines(range.name, guid);
+  local combatText, lockedText;
+  if unable == "Interact" and not issecretvalue(object) and object then
+    lockedText = tooltipLines and TooltipError(tooltipLines);
+    if lockedText then
+      if interactRange then outOfRange = false; end
+    elseif outOfRange and interactRange then
+      outOfRange = false;
+      if UnitAffectingCombat("player") then combatText = ns.L.HUD_IN_COMBAT; end
+    end
   end
   local skillUp, skillInfo;
   if cursor and not requirement then skillUp, skillInfo = ns.SkillUpFor(cursor, guid, range.name); end
-  local requirementText = ns.IsUnableKey(key) and (requirement or ns.SkillRequirementText(cursor, skillInfo)) or combatText;
+  local requirementText = ns.IsUnableKey(key)
+    and (requirement or ns.SkillRequirementText(cursor, skillInfo) or lockedText) or combatText;
+  -- A fishing pool or the bobber: the zone's Fishing skill (Feat\FishingSkill.lua). Below its minimum the
+  -- target can't be used, like a node that needs more skill; below its 100% catch the HUD only hints.
+  -- The line goes to the nameplate instead (under the bobber's hook or a pool's name, Feat\ObjectNames.lua)
+  -- when the plate can show it.
+  local hintText, plateStatus;
+  if not requirementText and cursor and ns.FishingStatus and (cursor == "Fishing" or ns.IsFishingBobber(guid)) then
+    local tooLow;
+    tooLow, hintText = ns.FishingStatus(guid);
+    if tooLow then
+      Replace("Unable" .. cursor);
+      requirementText = tooLow;
+    end
+    if (requirementText or hintText) and ns.FishingPlateTextShown and ns.FishingPlateTextShown(guid) then
+      plateStatus = { text = requirementText or hintText, red = requirementText ~= nil };
+      requirementText, hintText = nil, nil;
+    end
+  end
+  local objective = tooltipLines and QuestObjective(tooltipLines);
+  if objective then FollowQuestLog(objective); end
+  local title = NpcTitle(guid, object);
+  -- The bobber shows the Fishing hook, and a locked object the game's padlock (Crosshair_Lock_64), in place of
+  -- the generic Interact cog the game gives both.
+  local iconCursor = ns.IsFishingBobber(guid) and "Fishing" or (LOCKED and lockedText == LOCKED and "Lock") or nil;
   return { name = range.name, knownTarget = knownTarget, hasCursor = hasCursor, iconSource = source,
     iconFromFileID = fromFileID, resolvedKey = resolvedKey, iconKey = key, overrideCursor = override,
+    iconCursor = iconCursor,
     outOfRange = outOfRange, range = range, inRangeTarget = lastInRangeTarget,
-    requirementText = requirementText, skillUp = skillUp, skillInfo = skillInfo,
+    requirementText = requirementText, hintText = hintText, plateStatus = plateStatus, objective = objective,
+    tooltipLines = tooltipLines,
+    titleText = title and "<" .. title .. ">", skillUp = skillUp, skillInfo = skillInfo,
     signature = key .. "|" .. tostring(outOfRange) .. "|" .. tostring(requirementText)
-      .. "|" .. tostring(skillUp),
+      .. "|" .. tostring(hintText) .. "|" .. (plateStatus and plateStatus.text or "") .. "|" .. tostring(skillUp)
+      .. "|" .. (objective and objective.text .. tostring(objective.r) or "") .. "|" .. tostring(title),
     action = key:lower():gsub("unable", "") };
 end

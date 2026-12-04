@@ -6,6 +6,7 @@ local rows = {};
 local ROW_HEIGHT = 36;
 local SUB_OPTION_INDENT = 24;
 local pageItems, pageContent, pageHeight = {};
+ns.settingsSections = {}; --section headers by name, for the test tools
 local RefreshPreview;
 ns.settingsRows = rows; --for the test tools, like settingsCard, settingsPreview and previewToggles
 
@@ -314,14 +315,14 @@ local function CreateRow(content, data, y)
     card:Hide();
     Changed(data, DefaultValue(data));
   end);
-  Hover(row.reset, { name = L.SETTINGS_RESET:format(data.name), desc = function()
+  Hover(row.reset, { name = L.SETTINGS_RESET_OPTION, desc = function()
     local value = DefaultValue(data);
     local text = data.formatter and data.formatter(value) or tostring(value);
     if type(value) == "boolean" then text = value and L.SETTINGS_ON or L.SETTINGS_OFF; end
     if data.values then
       for _, entry in ipairs(data.values()) do if entry.value == value then text = entry.text; break end end
     end
-    return L.SETTINGS_RESET_DESC:format(text);
+    return L.SETTINGS_RESET_DEFAULT:format(text);
   end }, row);
   rows[#rows + 1] = row;
 end
@@ -421,9 +422,13 @@ function ns.RefreshSettings()
   end
   local removed = 0;
   for _, item in ipairs(pageItems) do
+    if item.hidden then
+      item.frame.settingsHidden = item.hidden() or false;
+      item.frame:SetShown(not item.frame.settingsHidden);
+    end
     item.frame:SetPoint("TOPLEFT", item.inset, -item.y + removed);
     item.frame:SetPoint("TOPRIGHT", -item.inset, -item.y + removed);
-    if item.frame.settingsHidden then removed = removed + ROW_HEIGHT; end
+    if item.frame.settingsHidden then removed = removed + (item.height or ROW_HEIGHT); end
   end
   if pageContent then pageContent:SetHeight(pageHeight - removed); end
   UpdateConflictBox();
@@ -441,9 +446,10 @@ local function CreatePreviewControls(sample, nextSample, frame)
     { key = "requires", name = L.PREVIEW_REQUIRES, desc = L.PREVIEW_REQUIRES_DESC },
     { key = "cast", name = L.PREVIEW_CAST, desc = L.PREVIEW_CAST_DESC },
     { key = "secret", name = L.PREVIEW_SECRET, desc = L.PREVIEW_SECRET_DESC },
+    { key = "objective", name = L.PREVIEW_OBJECTIVE, desc = L.PREVIEW_OBJECTIVE_DESC },
   };
   local preview = sample.frame;
-  local state = { animate = true, range = false, requires = false, cast = false, secret = false };
+  local state = { animate = true, range = false, requires = false, cast = false, secret = false, objective = false };
   local current = {};
   local toggles = {};
   ns.previewToggles = toggles;
@@ -454,17 +460,33 @@ local function CreatePreviewControls(sample, nextSample, frame)
   local function Applicable(key)
     if key == "requires" then return ns.RequirementText(current.cursor) ~= nil end
     if key == "secret" then return C_Texture.GetAtlasInfo("transmog-icon-hidden") ~= nil end
+    if key == "objective" then
+      return ns.QuestObjectivesShown(EnhancedSoftInteractDB) and C_TooltipInfo and C_TooltipInfo.GetWorldCursor ~= nil;
+    end
     if key == "cast" then
       return EnhancedSoftInteractDB.castBarEnabled and ns.styles.Get().castBar ~= nil
-        and ns.SampleCastable(current.name, current.cursor) and not Blocked();
+        and ns.SampleCastable(current.name, current.cursor) and not Blocked()
+        and ns.SkillCastBarShown(ns.IsFishingSample(current.name) and "fishing" or current.cursor);
     end
     return true;
   end
   local function Casting() return state.cast and Applicable("cast") end
+  -- Each new sample shows the next step of the sample objective, the last one finished.
+  local OBJECTIVE_STEPS, OBJECTIVE_NEED, DONE_GREY = { 2, 5, 8 }, 8, 0.5;
+  local objectiveStep = 1;
+  local function SampleObjective()
+    local have = OBJECTIVE_STEPS[objectiveStep];
+    local done = have >= OBJECTIVE_NEED;
+    local shade = done and DONE_GREY or 1;
+    return { text = L.PREVIEW_OBJECTIVE_TEXT:format(have, OBJECTIVE_NEED), count = have .. "/" .. OBJECTIVE_NEED,
+      have = have, need = OBJECTIVE_NEED, done = done or nil, r = shade, g = shade, b = shade };
+  end
   RefreshPreview = function()
     if not current.name then return end
     local requirement = Requirement();
-    sample.SetSampleState(Blocked() and "Unable" .. current.cursor or current.cursor, state.range, requirement, state.secret);
+    local objective = state.objective and Applicable("objective") and SampleObjective() or nil;
+    sample.SetSampleState(Blocked() and "Unable" .. current.cursor or current.cursor, state.range, requirement,
+      state.secret, objective);
     ns.CastBar.Preview(preview, Casting() and (state.animate and "loop" or "hold") or nil, sample.PlayInteractPulse);
     for key, box in pairs(toggles) do
       local enabled = Applicable(key);
@@ -477,9 +499,26 @@ local function CreatePreviewControls(sample, nextSample, frame)
   local function Next()
     local name, _, _, cursor = nextSample();
     current.name, current.cursor = name, cursor;
+    if current.shown then objectiveStep = objectiveStep % #OBJECTIVE_STEPS + 1; end
+    current.shown = true;
     sample.ShowSample(name, cursor);
     RefreshPreview();
     if state.animate and not Blocked() and not Casting() then sample.PlayInteractPulse(); end
+  end
+  -- An option on the page shows what it changes: a short name for Minimum Width, a long one for Maximum
+  -- Width, and a cast for Extend Cast Bar, which also checks Cast bar.
+  local SETTING_SAMPLES = {
+    short = { "Thor", "Taxi" }, long = { "Ooze Covered Rich Thorium Vein", "Mine" }, cast = { "Peacebloom", "GatherHerbs" },
+  };
+  function ns.PreviewSettingSample(kind)
+    local target = SETTING_SAMPLES[kind];
+    if not target or not preview:IsVisible() then return end
+    if kind == "cast" then state.cast = true; end
+    if current.name ~= target[1] then
+      current.name, current.cursor = target[1], target[2];
+      sample.ShowSample(target[1], target[2]);
+    end
+    RefreshPreview();
   end
   preview:EnableMouse(true);
   preview:SetScript("OnMouseUp", Next);
@@ -550,12 +589,16 @@ local function CreatePage()
   move:SetText(L.SETTINGS_MOVE_HUD);
   move:SetScript("OnClick", ns.OpenHUDInEditMode);
   Hover(move, { name = L.SETTINGS_MOVE_HUD, desc = L.SETTINGS_MOVE_HUD_DESC });
+  local previewToggle = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate");
+  previewToggle:SetSize(120, 26);
+  previewToggle:SetPoint("RIGHT", move, "LEFT", -8, 0);
+  ns.settingsPreviewToggle = previewToggle; --for the test tools
   -- The preview sits in a fixed frame above the scrolling options, like Blizzard's nameplate preview,
   -- so it stays in view while options change. Clients without that frame art get a plain border.
   local previewFrame = CreateFrame("Frame", nil, panel, "BackdropTemplate");
   previewFrame:SetPoint("TOPLEFT", 16, -66);
   previewFrame:SetPoint("TOPRIGHT", -20, -66);
-  previewFrame:SetHeight(126);
+  previewFrame:SetHeight(166);
   if C_Texture.GetAtlasInfo("options_frame_child") then
     local border = previewFrame:CreateTexture(nil, "BACKGROUND");
     border:SetAtlas("options_frame_child");
@@ -572,15 +615,28 @@ local function CreatePage()
   hint:SetPoint("TOPRIGHT", -10, -10);
   local preview = CreateFrame("Frame", nil, previewFrame);
   preview:SetPoint("TOP", 0, -22);
-  preview:SetSize(560, 72);
+  preview:SetSize(560, 112); --room for a quest objective header above and a bar below
   preview:SetClipsChildren(true);
   preview.inEditMode = true;
   local sample = ns.AddHUD(preview);
   ns.settingsPreview = preview;
   CreatePreviewControls(sample, ns.CreatePreviewPicker(), previewFrame);
   local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate");
-  scroll:SetPoint("TOPLEFT", 16, -200);
   scroll:SetPoint("BOTTOMRIGHT", -36, 16);
+  -- Hiding the preview (showPreview, saved) gives its room to the options.
+  local function PlacePreview()
+    local shown = EnhancedSoftInteractDB.showPreview ~= false;
+    previewFrame:SetShown(shown);
+    scroll:SetPoint("TOPLEFT", 16, shown and -240 or -66);
+    previewToggle:SetText(shown and L.SETTINGS_HIDE_PREVIEW or L.SETTINGS_SHOW_PREVIEW);
+  end
+  previewToggle:SetScript("OnClick", function()
+    EnhancedSoftInteractDB.showPreview = EnhancedSoftInteractDB.showPreview == false;
+    if card then card:Hide(); end
+    PlacePreview();
+  end);
+  Hover(previewToggle, { name = PREVIEW or "Preview", desc = L.SETTINGS_PREVIEW_DESC });
+  PlacePreview();
   local content = CreateFrame("Frame", nil, scroll);
   content:SetWidth(580);
   scroll:SetScrollChild(content);
@@ -594,7 +650,9 @@ local function CreatePage()
       local heading = ns.CreateSettingsSection(content, data.name);
       heading:SetPoint("TOPLEFT", 0, -y);
       heading:SetPoint("TOPRIGHT", 0, -y);
-      pageItems[#pageItems + 1] = {frame = heading, inset = 0, y = y};
+      -- A hidden header gives back its own height and the gap above it.
+      pageItems[#pageItems + 1] = {frame = heading, inset = 0, y = y, hidden = data.hidden, height = 18 + 26};
+      ns.settingsSections[data.name] = heading; --for the test tools
       y = y + 26;
     else
       CreateRow(content, data, y);

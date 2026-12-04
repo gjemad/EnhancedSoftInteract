@@ -6,7 +6,7 @@ local ADDON_NAME, ns = ...;
 local build = select(4, GetBuildInfo());
 if build < 16000 or build >= 20000 then return end
 
--- Gold dust on the soft target when it's an ore vein, a herb or a quest object, one option each. The dust
+-- Gold dust on the soft target when it's an ore vein or a herb, one option each. The dust
 -- hangs under the target's nameplate, which is the only thing that knows where the target is.
 -- The HUD decides the dust's mood while it shows the same target: usable, distant (out of range) or
 -- unusable. Each mood in MOODS sets how strong the dust is, how fast it twinkles and how grey it is, and a
@@ -51,13 +51,9 @@ local MOODS = {
 };
 
 -- The option for each cursor, after its Unable prefix is removed.
-local OPTION_BY_CURSOR = {
-  mine = "lootEffectOre", gatherherbs = "lootEffectHerbs",
-  quest = "lootEffectQuest", questinteract = "lootEffectQuest", questrepeatable = "lootEffectQuest",
-  campaignquest = "lootEffectQuest",
-};
+local OPTION_BY_CURSOR = { mine = "lootEffectOre", gatherherbs = "lootEffectHerbs" };
 -- Forever Loot Sparkles' option for each of ours. While it's on there, that addon draws its own effect.
-local OTHER_ADDON = { lootEffectOre = "sparkleOre", lootEffectHerbs = "sparkleHerbs", lootEffectQuest = "sparkleQuest" };
+local OTHER_ADDON = { lootEffectOre = "sparkleOre", lootEffectHerbs = "sparkleHerbs" };
 
 function ns.LootEffectOwnedElsewhere(key)
   return ns.ForeverLootSparklesOption(OTHER_ADDON[key]);
@@ -65,7 +61,7 @@ end
 
 -- Whether an option is on, so objects need their plate.
 function ns.LootEffectNeedsObjectPlates(db)
-  return db.lootEffectOre or db.lootEffectHerbs or db.lootEffectQuest;
+  return db.lootEffectOre or db.lootEffectHerbs;
 end
 
 local function Mix(from, to, amount) return from + (to - from) * amount end
@@ -231,25 +227,10 @@ local function HudTarget(guid)
   return cursor, newMood;
 end
 
--- Whether the game ties the object to an active quest: directly, or by a quest objective line in its tooltip.
-local function QuestObject()
-  if C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest and Readable(C_QuestLog.UnitIsRelatedToActiveQuest(UNIT)) then
-    return true;
-  end
-  local objectiveType = Enum.TooltipDataLineType and Enum.TooltipDataLineType.QuestObjective;
-  local tooltip = objectiveType and C_TooltipInfo and C_TooltipInfo.GetUnit and C_TooltipInfo.GetUnit(UNIT);
-  local rows = tooltip and Readable(tooltip.lines);
-  if type(rows) ~= "table" then return false end
-  for _, row in ipairs(rows) do
-    if Readable(row.type) == objectiveType then return true end
-  end
-  return false;
-end
-
 -- The option that covers the soft target, or nil.
 local function OptionFor(cursor)
   if not Readable(UnitIsGameObject(UNIT)) then return nil end
-  return OPTION_BY_CURSOR[cursor] or (QuestObject() and "lootEffectQuest") or nil;
+  return OPTION_BY_CURSOR[cursor];
 end
 
 local function Update()

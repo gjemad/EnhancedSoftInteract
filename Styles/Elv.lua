@@ -283,7 +283,7 @@ ns.styles.Register("elv", {
     Rect(texture, frame.box, x, LineTop(frame, top, height, pixel), math.max(pixel, Round(width, pixel)), height);
   end,
   castBar = { height = 1.7, offset = 6.5, pixel = true, endPixels = 2, backingPixels = 0,
-    glow = { spark = true }, success = "flashFill", interrupt = "redBar",
+    glow = { spark = true }, success = "flashFill", interrupt = "redBar", escaped = "flatSnap",
     timer = { flat = true, Place = PlaceTimer, FontSize = function(size) return size.keyFontSize end },
     Texture = function() local data = ns.ElvTheme.Media(); return data and data.normTex or WHITE end },
   Create = function(frame)

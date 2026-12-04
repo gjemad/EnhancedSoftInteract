@@ -24,7 +24,8 @@ local PREVIEW_FAMILIES = {
   { cursor = "Speak", names = { "High Overlord Saurfang", "Eitrigg" } },
   { cursor = "RepairNPC", names = { "Corina Steele", "Kaja" } },
   { cursor = "Directions", names = { "Stormwind City Guard", "Orgrimmar Grunt" } },
-  { cursor = "Interact", names = { "Wanted Poster", "Battered Footlocker", "Waterlogged Footlocker", "Barrel of Milk", "Food Crate" } },
+  { cursor = "Interact", names = { "Wanted Poster", "Battered Footlocker", "Waterlogged Footlocker", "Barrel of Milk", "Food Crate",
+    "Fishing Bobber" } },
   { cursor = "Mail", names = { "Mailbox" } },
 };
 local PREVIEW_TARGETS, scores, used, total = {}, {}, {}, 0;
@@ -48,10 +49,14 @@ for step = 1, total do
 end
 ns.PREVIEW_TARGETS = PREVIEW_TARGETS; --for the test tools
 
--- Samples whose real interaction is a gathering or opening cast, so the settings preview can show a
+-- The bobber sample shows the fish hook and a Fishing channel's countdown and endings, like the real bobber.
+ns.FISHING_SAMPLE = "Fishing Bobber";
+function ns.IsFishingSample(name) return name == ns.FISHING_SAMPLE end
+
+-- Samples whose real interaction is a gathering, opening or Fishing cast, so the settings preview can show a
 -- cast bar on them. Opening is limited to the objects measured with spell 22810, like the live tracker.
 local CAST_CURSORS = { GatherHerbs = true, Mine = true, Skin = true };
-local OPENING_SAMPLES = { ["Barrel of Milk"] = true, ["Food Crate"] = true };
+local OPENING_SAMPLES = { ["Barrel of Milk"] = true, ["Food Crate"] = true, [ns.FISHING_SAMPLE] = true };
 function ns.SampleCastable(name, cursor)
   return CAST_CURSORS[cursor] or (cursor == "Interact" and OPENING_SAMPLES[name]) or false;
 end

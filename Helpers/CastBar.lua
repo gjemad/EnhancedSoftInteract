@@ -413,9 +413,19 @@ function bar.Layout(frame, holder)
   holder.pixel = config.pixel and style.Pixel(frame) or nil;
   -- The bar spans the name column, or the style's own span (Elv, docked to its squares). An instant
   -- outcome has no markers to end on, so it spans the style's whole line where that is longer (Level-Up).
-  if holder.instant and style.InstantSpan then holder.left, holder.width = style.InstantSpan(frame, EnhancedSoftInteractDB);
-  elseif style.CastSpan then holder.left, holder.width = style.CastSpan(frame, EnhancedSoftInteractDB);
-  else holder.width, holder.left = frame.nameWidth, frame.nameLeft; end
+  -- Extend Cast Bar starts a normal bar at the interaction icon's left edge, or where the line starts
+  -- without an icon on the left; it still ends at the name column's end.
+  local db = EnhancedSoftInteractDB;
+  if holder.instant and style.InstantSpan then holder.left, holder.width = style.InstantSpan(frame, db);
+  elseif style.CastSpan then holder.left, holder.width = style.CastSpan(frame, db);
+  else
+    holder.width, holder.left = frame.nameWidth, frame.nameLeft;
+    if db.castBarExtend and style.InstantSpan then
+      local right = holder.left + holder.width;
+      holder.left = frame.iconArtLeft or style.InstantSpan(frame, db);
+      holder.width = right - holder.left;
+    end
+  end
   -- Share the idle line or selected key baseline, including the style's text clearance.
   -- Only an outcome overlay sets yOffset, for an interrupted bar that sinks away.
   -- A style with CastY places its bar itself (Plain Text, on the button's lower border).
@@ -532,7 +542,7 @@ function bar.Hide(frame, keepFinish)
   if frame.castTimer.state == "live" or not finish:IsShown() then HideTimer(frame); end
 end
 
--- Cast outcomes. Styles name one success and one interrupt effect in their castBar recipe;
+-- Cast outcomes. Styles name one success, one interrupt and one escaped effect in their castBar recipe;
 -- this shared code owns the reusable regions and timing. Interruptions use red, like the
 -- native cast bar. Additive light keeps its strength in RGB with alpha 1.
 local RED_R, RED_G, RED_B = 1, 0.24, 0.18;
@@ -622,7 +632,8 @@ end
 
 -- Each effect draws one frame; LENGTH holds how long it runs, in seconds.
 local OUTCOMES = {};
-local LENGTH = { converge = 0.8, redGlowLine = 0.5, runeIgnition = 0.65, tipSparks = 0.65, softBloom = 0.7, sink = 0.5, flashFill = 0.4, redBar = 0.65 };
+local LENGTH = { converge = 0.8, redGlowLine = 0.5, runeIgnition = 0.65, tipSparks = 0.65, softBloom = 0.7, sink = 0.5, flashFill = 0.4, redBar = 0.65,
+  escapeSnap = 0.8, runeSnap = 0.8, bloomSnap = 0.8, flatSnap = 0.8 };
 
 -- The start and end markers' color: the object color at endDim (default 85%).
 function bar.EndColor(h, r, g, b)
@@ -672,6 +683,122 @@ function OUTCOMES.converge(frame, h, e, r, g, b)
     Effect(frame, h, "glow", crest, h.y, 2 * half, 7 * s, r, g, b, 0.7 * wave);
     Effect(frame, h, "glowLine", crest, h.y, 44 * s, 10 * s, r, g, b, 0.6 * wave);
   end
+end
+
+-- Escapes (a fish that got away: the interaction worked, the catch didn't). Every style plays a snap: its
+-- success starts, red gathers in the middle of the bar from TENSION_FROM, and at SNAP_AT the bar breaks
+-- there: the two halves spring back to the end markers as they fade, and the break throws off something in
+-- the style's own look (Level-Up embers and streaks, Runic rune sparks, Plain Text a soft puff, Elv flat chips).
+local TENSION_FROM, SNAP_AT = 0.12, 0.36;
+
+-- How red the middle is: rising to the break, then fading.
+local function Tension(e)
+  if e < SNAP_AT then return Smooth((e - TENSION_FROM) / (SNAP_AT - TENSION_FROM)) end
+  return 1 - Smooth((e - SNAP_AT) / 0.18);
+end
+
+-- The red in the middle of the bar: a tint over the line, with a glow unless flat.
+local function SnapRed(frame, h, e, rr, rg, rb, flat)
+  local s, center, red = h.scale, h.left + h.width * 0.5, Tension(e);
+  Effect(frame, h, "solid", center, h.y, (6 + 10 * red) * s, h.height, rr, rg, rb, red, "BLEND");
+  if flat then return end
+  Effect(frame, h, "glow", center, h.y, (12 + 10 * red) * s, 11 * s, rr, rg, rb, 0.9 * red);
+  Effect(frame, h, "glowLine", center, h.y, 34 * s, 9 * s, rr, rg, rb, 0.55 * red);
+end
+
+-- The halves after the break, in the bar's color. gap leaves a style's own middle clear (Runic's rune).
+local function SnapHalves(frame, h, e, r, g, b, gap)
+  local q = OutQuad((e - SNAP_AT) / 0.35);
+  local fade = 1 - Smooth((e - SNAP_AT - 0.07) / 0.37);
+  local length = (h.width * 0.5 - (gap or 0)) * (1 - 0.85 * q);
+  Effect(frame, h, "solid", h.left + length * 0.5, h.y, length, h.height, r, g, b, fade, "BLEND");
+  Effect(frame, h, "solid", h.left + h.width - length * 0.5, h.y, length, h.height, r, g, b, fade, "BLEND");
+end
+
+-- The bar until the break, then only the halves.
+local function SnapBar(h, e, r, g, b)
+  local er, eg, eb = EndColor(h, r, g, b);
+  PaintBar(h, e < SNAP_AT and 1 or 0, r, g, b, r * 0.28, g * 0.28, b * 0.28, er, eg, eb);
+end
+
+-- Where each of the break's six pieces flies: sideways (both ways), a little up or down, falling.
+local PIECES = { { 1, 0.5 }, { -1, 0.6 }, { 1, -0.2 }, { -1, -0.1 }, { 0.6, 1 }, { -0.7, 0.9 } };
+local function Pieces(h, e, reach, rise, fall, each)
+  local q = (e - SNAP_AT) / 0.45;
+  if q < 0 or q > 1 then return end
+  local center, travel = h.left + h.width * 0.5, OutQuad(q);
+  for i, piece in ipairs(PIECES) do
+    local spread = 0.75 + 0.25 * (i % 3);
+    each(center + piece[1] * reach * spread * travel, h.y + piece[2] * rise * travel - fall * q * q, 1 - Smooth((q - 0.35) / 0.65));
+  end
+end
+
+-- Level-Up: the converge's crests run in from the end markers, the middle turns red where they meet, and
+-- the line breaks there with two short streaks shooting apart and embers.
+function OUTCOMES.escapeSnap(frame, h, e, r, g, b)
+  local s, center, half = h.scale, h.left + h.width * 0.5, 16 * h.scale;
+  SnapBar(h, e, r, g, b);
+  local wr, wg, wb = Mix(r, g, b, 1, 1, 1, CREST_WHITE);
+  local travel = OutQuad(e / 0.35);
+  local wave = CREST_STRENGTH * Smooth(e / 0.05) * (1 - Smooth((e - (SNAP_AT - 0.1)) / 0.12));
+  local left, right = h.left, h.left + h.width;
+  for side = -1, 1, 2 do
+    local crest = center + side * h.width * 0.5 * (1 - travel);
+    WaveHalf(frame, h, crest, 1, right, h.y, half, h.height, wr, wg, wb, wave);
+    WaveHalf(frame, h, crest, -1, left, h.y, half, h.height, wr, wg, wb, wave);
+    Effect(frame, h, "glow", crest, h.y, 2 * half, 7 * s, r, g, b, 0.7 * wave);
+    Effect(frame, h, "glowLine", crest, h.y, 44 * s, 10 * s, r, g, b, 0.6 * wave);
+  end
+  SnapRed(frame, h, e, RED_R, RED_G, RED_B);
+  if e < SNAP_AT then return end
+  SnapHalves(frame, h, e, r, g, b, 0);
+  local streak = 1 - Smooth((e - SNAP_AT) / 0.25);
+  for side = -1, 1, 2 do
+    Effect(frame, h, "glowLine", center + side * 34 * s * OutQuad((e - SNAP_AT) / 0.3), h.y, 24 * s, 8 * s,
+      RED_R, RED_G, RED_B, 0.8 * streak);
+  end
+  local er, eg, eb = Mix(RED_R, RED_G, RED_B, 1, 1, 1, 0.35);
+  Pieces(h, e, 30 * s, 8 * s, 10 * s, function(x, y, alpha)
+    Effect(frame, h, "glow", x, y, 5 * s, 5 * s, er, eg, eb, 0.9 * alpha);
+  end);
+end
+
+-- Runic: the rune flares as in its ignition and turns red, then each half breaks away from it and rune
+-- sparks burst out both ways and fall, like the interruption's.
+function OUTCOMES.runeSnap(frame, h, e, r, g, b)
+  local s, center = h.scale, h.left + h.width * 0.5;
+  local pr, pg, pb = Mix(r, g, b, 1, 1, 1, 0.7);
+  local flare = Smooth(e / 0.06) * (1 - Smooth((e - 0.08) / 0.3));
+  SnapBar(h, e, r * 0.95, g * 0.95, b * 0.95);
+  Effect(frame, h, "glow", center, h.y, 26 * s, 22 * s, r, g, b, 0.8 * flare);
+  Effect(frame, h, "rune", center, h.y, (6 + 7 * flare) * s, (6 + 7 * flare) * s, pr, pg, pb, 0.65 * flare);
+  SnapRed(frame, h, e, RED_R, RED_G, RED_B);
+  Effect(frame, h, "rune", center, h.y, 6 * s, 6 * s, RED_R, RED_G, RED_B, Tension(e), "BLEND");
+  if e < SNAP_AT then return end
+  SnapHalves(frame, h, e, r, g, b, h.gap);
+  Pieces(h, e, 22 * s, 9 * s, 16 * s, function(x, y, alpha)
+    Effect(frame, h, "rune", x, y, 3 * s, 3 * s, RED_R, RED_G, RED_B, alpha);
+  end);
+end
+
+-- Plain Text: the soft bloom starts behind the name and the middle turns red, then the bar breaks with a
+-- soft red puff that swells and fades.
+function OUTCOMES.bloomSnap(frame, h, e, r, g, b)
+  local s, center = h.scale, h.left + h.width * 0.5;
+  local bloom = Smooth(e / 0.1) * (1 - Smooth((e - 0.15) / 0.35));
+  SnapBar(h, e, Mix(r, g, b, 1, 1, 1, 0.35 * bloom));
+  Effect(frame, h, "glow", center, h.y, h.width + 20 * s, 10 * s, r, g, b, 0.6 * bloom);
+  Effect(frame, h, "glow", center, frame.nameOffsetY or 0, h.width + 50 * s, 34 * s, r, g, b, 0.28 * bloom);
+  SnapRed(frame, h, e, RED_R, RED_G, RED_B);
+  if e < SNAP_AT then return end
+  SnapHalves(frame, h, e, r, g, b, 0);
+  local q = (e - SNAP_AT) / 0.4;
+  local puff = OutQuad(q);
+  Effect(frame, h, "glow", center, h.y + 2 * s * puff, (14 + 36 * puff) * s, (10 + 16 * puff) * s,
+    RED_R, RED_G, RED_B, 0.55 * (1 - Smooth(q)));
+  Pieces(h, e, 20 * s, 7 * s, 4 * s, function(x, y, alpha)
+    Effect(frame, h, "glow", x, y, 7 * s, 6 * s, RED_R, RED_G, RED_B, 0.5 * alpha);
+  end);
 end
 
 -- Level-Up interruption: the success flare's glow line, in red.
@@ -791,6 +918,21 @@ function OUTCOMES.redBar(frame, h, e)
   PaintBar(h, 1 - Smooth((e - 0.3) / 0.3), r, g, b, r * 0.28, g * 0.28, b * 0.28, r * 0.85, g * 0.85, b * 0.85);
   OutcomeLight(frame, r, g, b, 1 - Smooth(e / 0.5));
 end
+-- Elv escape: flat, like its flash fill. The bar flashes white and the panel border lights; the middle and
+-- the light turn ElvUI's red, and the bar breaks with flat square chips and no glow.
+function OUTCOMES.flatSnap(frame, h, e, r, g, b)
+  local s, er, eg, eb = h.scale, ELV_RED[1], ELV_RED[2], ELV_RED[3];
+  SnapBar(h, e, Mix(r, g, b, 1, 1, 1, 1 - Smooth(e / 0.12)));
+  local lr, lg, lb = Mix(r, g, b, er, eg, eb, Smooth((e - TENSION_FROM) / (SNAP_AT - TENSION_FROM)));
+  OutcomeLight(frame, lr, lg, lb, math.max(1 - Smooth(e / 0.4), Tension(e)));
+  SnapRed(frame, h, e, er, eg, eb, true);
+  if e < SNAP_AT then return end
+  SnapHalves(frame, h, e, r, g, b, 0);
+  Pieces(h, e, 20 * s, 6 * s, 10 * s, function(x, y, alpha)
+    Effect(frame, h, "solid", x, y, 2 * s, 2 * s, er, eg, eb, alpha, "BLEND");
+  end);
+end
+
 bar.OUTCOMES = OUTCOMES;
 
 -- The timer's part in an outcome. On a success it flashes with the soft bloom's peak and fades out; a
@@ -799,6 +941,10 @@ bar.OUTCOMES = OUTCOMES;
 -- otherwise the timer sinks a little as it fades, unless it is flat.
 local function TimerOutcome(frame, h, kind, e, length)
   local flat = TimerRecipe().flat;
+  if kind == "escaped" then --keeps its number and fades, neither the success's flash nor the red
+    PaintTimer(frame, h, 1 - Smooth((e - 0.1) / 0.3), 0, 1, 1, 1, 0);
+    return;
+  end
   if kind == "success" and flat then
     PaintTimer(frame, h, 1 - Smooth((e - 0.1) / (length - 0.1)), 0, 1, 1, 1, 0);
     return;
@@ -830,9 +976,9 @@ function bar.Outcome(frame, objectGUID, kind, progress, sample, options)
   holder.sourceRed, holder.sourceGreen, holder.sourceBlue = frame.castBar.sourceRed, frame.castBar.sourceGreen, frame.castBar.sourceBlue;
   if options and options.color then holder.sourceRed, holder.sourceGreen, holder.sourceBlue = unpack(options.color); end
   holder.instant = options and options.instant or nil;
-  holder.progress = kind == "success" and 1 or math.max(0, math.min(1, progress or 0));
+  holder.progress = kind ~= "interrupt" and 1 or math.max(0, math.min(1, progress or 0));
   holder.outcome, holder.yOffset, holder.fx = true, nil, holder.fx or {};
-  holder.darkenAll = kind ~= "success";
+  holder.darkenAll = kind == "interrupt";
   bar.Layout(frame, holder);
   -- Outcomes paint solid fills; the next normal Paint restores gradients and colors.
   for i = 1, 2 do holder["fill" .. i]:SetGradient("HORIZONTAL", CreateColor(1, 1, 1, 1), CreateColor(1, 1, 1, 1)); end
@@ -885,7 +1031,10 @@ end
 -- Settings preview cast: a pretend cast on the sample, drawing only this addon's bar and outcomes.
 -- "loop" plays a full cast with its success, then a cast interrupted at HOLD, and repeats.
 -- "hold" keeps the bar still at HOLD. nil stops it. onStart runs as each looped cast begins.
+-- The bobber sample counts down like a Fishing channel and takes turns ending in a catch, a click before
+-- the bite and a fish that got away, each part of the way through (FISH_ENDINGS).
 local PREVIEW_CAST, PREVIEW_HOLD, PREVIEW_PAUSE = 2, 0.6, 1;
+local FISH_ENDINGS = { { "success", 0.55 }, { "interrupt", 0.3 }, { "escaped", 0.6 } };
 
 local function PreviewStep(driver)
   local frame, db = driver.frame, EnhancedSoftInteractDB;
@@ -894,10 +1043,13 @@ local function PreviewStep(driver)
     bar.Hide(frame);
     return;
   end
+  local fishing = ns.IsFishingSample(driver.name);
+  -- How full the bar is after done of the cast: a Fishing channel empties.
+  local function Fill(done) return fishing and 1 - done or done end
   if driver.mode == "hold" then
     if not frame.castBar:IsShown() then
       bar.Paint(frame, ns.GetTypeColor(frame.colorKey, false));
-      bar.SetProgress(frame, PREVIEW_HOLD);
+      bar.SetProgress(frame, Fill(PREVIEW_HOLD));
     end
     -- Every step, so turning Show Cast Bar Timer on or off shows at once on the still cast.
     bar.SetTimer(frame, PREVIEW_CAST * (1 - PREVIEW_HOLD), true);
@@ -907,23 +1059,28 @@ local function PreviewStep(driver)
   if not driver.started then
     driver.started, driver.endedAt, driver.count = now, nil, driver.count + 1;
     bar.Paint(frame, ns.GetTypeColor(frame.colorKey, false));
-    bar.SetProgress(frame, 0);
+    bar.SetProgress(frame, Fill(0));
     bar.SetTimer(frame, PREVIEW_CAST);
     if driver.onStart then driver.onStart(); end
     return;
   end
-  local interrupt = driver.count % 2 == 0;
-  local stop = interrupt and PREVIEW_HOLD or 1;
+  local kind, stop;
+  if fishing then
+    kind, stop = unpack(FISH_ENDINGS[(driver.count - 1) % #FISH_ENDINGS + 1]);
+  else
+    local interrupt = driver.count % 2 == 0;
+    kind, stop = interrupt and "interrupt" or "success", interrupt and PREVIEW_HOLD or 1;
+  end
   if not driver.endedAt then
     local progress = (now - driver.started) / PREVIEW_CAST;
     if progress < stop then
-      bar.SetProgress(frame, progress);
+      bar.SetProgress(frame, Fill(progress));
       bar.SetTimer(frame, PREVIEW_CAST * (1 - progress));
       return;
     end
     driver.endedAt = now;
     bar.Hide(frame);
-    bar.Outcome(frame, nil, interrupt and "interrupt" or "success", stop, driver.name);
+    bar.Outcome(frame, nil, kind, Fill(stop), driver.name);
   elseif now - driver.endedAt >= PREVIEW_PAUSE and bar.OutcomeRemaining(frame) == 0 then
     driver.started = nil;
   end

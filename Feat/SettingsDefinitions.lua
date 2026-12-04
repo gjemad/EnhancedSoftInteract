@@ -14,8 +14,9 @@ function ns.BuildSettings()
   local settings = {};
   local function AddonOff() return not db.enabled end
 
-  local function Section(name)
-    settings[#settings + 1] = { kind = kind.Section, name = name };
+  -- hidden(), when given, hides the header (a section whose rows can all be hidden).
+  local function Section(name, hidden)
+    settings[#settings + 1] = { kind = kind.Section, name = name, hidden = hidden };
   end
   local function Add(setting)
     local disabled, locked = setting.disabled, setting.locked;
@@ -28,7 +29,7 @@ function ns.BuildSettings()
   -- Options: desc, onChange(value), disabled(), hidden(), locked() while another addon's setting
   -- conflicts, and indent for a sub-option: how many levels it sits under its parent.
   local function Checkbox(name, key, options)
-    Add({ kind = kind.Checkbox, name = name, desc = options.desc, default = DEFAULTS[key],
+    Add({ kind = kind.Checkbox, name = name, key = key, desc = options.desc, default = DEFAULTS[key],
       disabled = options.disabled, locked = options.locked, hidden = options.hidden, indent = options.indent,
       get = function() return db[key] end,
       set = function(_, value) db[key] = value; if options.onChange then options.onChange(value) end end });
@@ -38,7 +39,7 @@ function ns.BuildSettings()
     local range = SLIDER_RANGES[key];
     Add({ kind = kind.Slider, name = name, desc = options.desc, default = DEFAULTS[key],
       minValue = range[1], maxValue = range[2], valueStep = range[3], formatter = options.formatter,
-      disabled = options.disabled, locked = options.locked, hidden = options.hidden,
+      disabled = options.disabled, locked = options.locked, hidden = options.hidden, indent = options.indent,
       get = function() return db[key] end,
       set = function(_, value) db[key] = value; if options.onChange then options.onChange(value) end end });
   end
@@ -56,6 +57,8 @@ function ns.BuildSettings()
       ns.UpdateTargeting();
       if ns.UpdateObjectName then ns.UpdateObjectName(); end
       if ns.UpdateLootEffect then ns.UpdateLootEffect(); end
+      if ns.UpdateBobberSpotlight then ns.UpdateBobberSpotlight(); end
+      if ns.UpdateFishingCast then ns.UpdateFishingCast(); end
       ns.RefreshSettings();
     end,
   };
@@ -149,6 +152,10 @@ function ns.BuildSettings()
       if db.hudStyle == "elv" then db.elvFont = value; else db.font = value; end
       UpdateFont();
     end });
+  -- The title is read again only for NPCs met after the change.
+  Checkbox(L.OPTION_NPC_TITLES, "showNpcTitles", { desc = L.OPTION_NPC_TITLES_DESC,
+    hidden = function() return not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) end,
+    onChange = function() if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end end });
   Add({ kind = kind.Checkbox, name = L.OPTION_SHOW_ICON, desc = L.OPTION_SHOW_ICON_DESC,
     default = function() return DEFAULTS[ns.styles.Get().showIconKey] end,
     get = function() return ns.styles.ShowIcon(db) end,
@@ -180,10 +187,27 @@ function ns.BuildSettings()
   Checkbox(L.OPTION_SWAP_SIDES, "swapIconAndKey", {
     desc = L.OPTION_SWAP_SIDES_DESC,
     onChange = function() SetIconSide(); UpdateLayout(); end });
-  Checkbox(L.OPTION_SKILL_UP, "showSkillUp", {
-    desc = L.OPTION_SKILL_UP_DESC,
-    hidden = function() return not ns.SkillUpSupported end,
-    onChange = UpdateLayout });
+  -- The name column's width limits, at Normal size. The style's own width saves as nil, so each style keeps
+  -- its own default. Moving one past the other moves both. The preview shows a short or long name.
+  local function WidthSlider(name, key, desc, other, sample)
+    local range = SLIDER_RANGES[key];
+    local function Save(k, value) db[k] = value ~= ns.styles.StyleNameWidth(k) and value or nil; end
+    Add({ kind = kind.Slider, name = name, desc = desc,
+      default = function() return ns.styles.StyleNameWidth(key) end,
+      minValue = range[1], maxValue = range[2], valueStep = range[3],
+      get = function() return ns.styles.NameWidthSetting(db, key) end,
+      set = function(_, value)
+        Save(key, value);
+        local otherValue = ns.styles.NameWidthSetting(db, other);
+        if key == "hudMinWidth" and otherValue < value or key == "hudMaxWidth" and otherValue > value then
+          Save(other, value);
+        end
+        UpdateLayout();
+        if ns.PreviewSettingSample then ns.PreviewSettingSample(sample); end
+      end });
+  end
+  WidthSlider(L.OPTION_MIN_WIDTH, "hudMinWidth", L.OPTION_MIN_WIDTH_DESC, "hudMaxWidth", "short");
+  WidthSlider(L.OPTION_MAX_WIDTH, "hudMaxWidth", L.OPTION_MAX_WIDTH_DESC, "hudMinWidth", "long");
   Checkbox(L.OPTION_CAST_BAR, "castBarEnabled", {
     desc = L.OPTION_CAST_BAR_DESC,
     onChange = function()
@@ -195,6 +219,13 @@ function ns.BuildSettings()
     desc = L.OPTION_CAST_TIMER_DESC,
     hidden = function() return not ns.styles.Get().castBar.timer end,
     onChange = ns.RefreshInteractionCastBar, disabled = CastBarOff, indent = 1 });
+  Checkbox(L.OPTION_CAST_EXTEND, "castBarExtend", {
+    desc = L.OPTION_CAST_EXTEND_DESC, indent = 1, disabled = CastBarOff,
+    hidden = function() return not ns.styles.CastBarExtendable() end,
+    onChange = function()
+      ns.RefreshInteractionCastBar();
+      if ns.PreviewSettingSample then ns.PreviewSettingSample("cast"); end
+    end });
   Checkbox(L.OPTION_HIDE_GAME_CAST_BAR, "castBarHideGame", {
     desc = L.OPTION_HIDE_GAME_CAST_BAR_DESC,
     onChange = ns.RefreshInteractionCastBar, disabled = CastBarOff, indent = 1 });
@@ -226,15 +257,99 @@ function ns.BuildSettings()
     button = L.SETTINGS_OPEN_WINDOW, click = ns.ToggleDynamicArcWindow, get = function() end,
     hidden = function() return TargetingUnavailable() or db.interactArc ~= ns.DYNAMIC_ARC end,
     locked = ns.ForeverLootSparklesOwnsTargeting });
-  Checkbox(L.OPTION_PICK_POCKET, "pickPocket", {
-    desc = L.OPTION_PICK_POCKET_DESC,
-    hidden = function() return not (ns.PickPocketAvailable and ns.PickPocketAvailable()) end,
-    onChange = function() if ns.UpdatePickPocket then ns.UpdatePickPocket(); end end });
+
+  -- One row per skill, shown only when the character has that profession or class. A skill's own options
+  -- go under its row (indent = 1).
+  local function NoHerbalism() return not (ns.SkillUpSupported and ns.SkillKnown("GatherHerbs")) end
+  local function NoMining() return not (ns.SkillUpSupported and ns.SkillKnown("Mine")) end
+  local function NoSkinning() return not (ns.SkillUpSupported and ns.SkillKnown("Skin")) end
+  local function NoFishing() return not (ns.FishingKnown and ns.FishingKnown()) end
+  local function NoPickPocket() return not (ns.PickPocketAvailable and ns.PickPocketAvailable()) end
+  Section(L.SECTION_SKILLS, function()
+    return NoHerbalism() and NoMining() and NoSkinning() and NoFishing() and NoPickPocket();
+  end);
+  -- Off, the HUD doesn't show the skill's targets (ns.SkillHidesTarget), so the target is resolved again.
+  local function SkillChanged()
+    UpdateLayout();
+    if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end
+    ns.RefreshSettings();
+  end
+  -- A skill's Show Cast Bar row, disabled while the skill or Enable Cast Bar is off.
+  local function SkillCastBar(key, skillKey, NoSkill)
+    Checkbox(L.OPTION_SKILL_CAST_BAR, key, { desc = L.OPTION_SKILL_CAST_BAR_DESC, indent = 1, hidden = NoSkill,
+      disabled = function() return not (db[skillKey] and db.castBarEnabled) end,
+      onChange = function()
+        ns.RefreshInteractionCastBar();
+        ns.RefreshSettings();
+      end });
+  end
+  Checkbox(L.OPTION_SKILL_HERBALISM, "skillHerbalism", { desc = L.OPTION_SKILL_HERBALISM_DESC,
+    hidden = NoHerbalism, onChange = SkillChanged });
+  SkillCastBar("castBarHerbalism", "skillHerbalism", NoHerbalism);
+  Checkbox(L.OPTION_SKILL_MINING, "skillMining", { desc = L.OPTION_SKILL_MINING_DESC,
+    hidden = NoMining, onChange = SkillChanged });
+  SkillCastBar("castBarMining", "skillMining", NoMining);
+  Checkbox(L.OPTION_SKILL_SKINNING, "skillSkinning", { desc = L.OPTION_SKILL_SKINNING_DESC,
+    hidden = NoSkinning, onChange = SkillChanged });
+  SkillCastBar("castBarSkinning", "skillSkinning", NoSkinning);
+  local function FishingDisplaysChanged()
+    ns.UpdateBlizzardDisplays(); --the bobber's plate (Feat\HideBlizzard.lua)
+    if ns.UpdateObjectName then ns.UpdateObjectName(); end
+    if ns.UpdateBobberSpotlight then ns.UpdateBobberSpotlight(); end
+    if ns.UpdateFishingCast then ns.UpdateFishingCast(); end
+  end
+  Checkbox(L.OPTION_SKILL_FISHING, "skillFishing", { desc = L.OPTION_SKILL_FISHING_DESC,
+    hidden = NoFishing, onChange = function()
+      if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end
+      FishingDisplaysChanged();
+      ns.RefreshSettings();
+    end });
+  SkillCastBar("castBarFishing", "skillFishing", NoFishing);
+  Checkbox(L.OPTION_BOBBER_SPOTLIGHT, "bobberSpotlight", { desc = L.OPTION_BOBBER_SPOTLIGHT_DESC, indent = 1,
+    hidden = function() return NoFishing() or not ns.BobberSpotlightSupported end,
+    disabled = function() return not db.skillFishing end, onChange = FishingDisplaysChanged });
+  Checkbox(L.OPTION_BOBBER_RIPPLES, "bobberRipples", { desc = L.OPTION_BOBBER_RIPPLES_DESC, indent = 1,
+    hidden = function() return NoFishing() or not ns.BobberSpotlightSupported end,
+    disabled = function() return not db.skillFishing end, onChange = FishingDisplaysChanged });
+  Checkbox(L.OPTION_FISHING_CAST, "fishingCast", { desc = L.OPTION_FISHING_CAST_DESC, indent = 1,
+    hidden = function() return NoFishing() or not ns.UpdateFishingCast end,
+    disabled = function() return not db.skillFishing end, onChange = function() ns.UpdateFishingCast(); end });
+  Checkbox(L.OPTION_PICK_POCKET, "pickPocket", { desc = L.OPTION_PICK_POCKET_DESC,
+    hidden = NoPickPocket, onChange = function() if ns.UpdatePickPocket then ns.UpdatePickPocket(); end end });
+  -- The target is resolved again so its skill-up level follows at once.
+  Checkbox(L.OPTION_SKILL_HIDE_MAXED, "skillUpHideMaxed", { desc = L.OPTION_SKILL_HIDE_MAXED_DESC,
+    hidden = function() return NoHerbalism() and NoMining() and NoSkinning() end,
+    disabled = function() return not (db.skillHerbalism or db.skillMining or db.skillSkinning) end,
+    onChange = function() if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end end });
 
   Section(L.SECTION_TARGET_DISPLAYS);
-  Checkbox(L.OPTION_TARGET_TOOLTIP, "showBlizzardTooltip", {
-    desc = L.OPTION_TARGET_TOOLTIP_DESC,
-    onChange = ns.UpdateBlizzardDisplays });
+  -- Quest objectives and lock lines come from the game's soft target tooltip, which the addon reads once per
+  -- target while Read Target Tooltip is on.
+  local function NoObjectives() return not (C_TooltipInfo and C_TooltipInfo.GetWorldCursor) end
+  Checkbox(L.OPTION_READ_TARGET_TOOLTIP, "readTargetTooltip", { desc = L.OPTION_READ_TARGET_TOOLTIP_DESC,
+    hidden = NoObjectives, onChange = function()
+      ns.UpdateBlizzardDisplays();
+      if not ns.TargetTooltipRead(db) then ns.EndTooltipSnapshot(); ns.ShowTargetTooltipAgain(); end
+      if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end
+      UpdateLayout();
+      ns.RefreshSettings();
+    end });
+  Checkbox(L.OPTION_SHOW_QUEST_OBJECTIVES, "showQuestObjectives", { desc = L.OPTION_SHOW_QUEST_OBJECTIVES_DESC,
+    indent = 1, hidden = NoObjectives, disabled = function() return not ns.TargetTooltipRead(db) end,
+    onChange = function() UpdateLayout(); ns.RefreshSettings(); end });
+  Add({ kind = kind.Dropdown, name = L.OPTION_QUEST_OBJECTIVES, default = DEFAULTS.questObjectives,
+    desc = L.OPTION_QUEST_OBJECTIVES_DESC, indent = 2, hidden = NoObjectives,
+    disabled = function() return not ns.QuestObjectivesShown(db) end,
+    values = function() return {
+      {text = L.VALUE_QUEST_OBJECTIVES_COUNT, value = "count"},
+      {text = L.VALUE_QUEST_OBJECTIVES_BAR, value = "bar"},
+      {text = L.VALUE_QUEST_OBJECTIVES_HEADER, value = "header"},
+    } end,
+    get = function() return ns.QuestObjectiveMode(db) end,
+    set = function(_, value)
+      db.questObjectives = value;
+      UpdateLayout();
+    end });
   local PlumberOwns = ns.PlumberOwnsTargetIcons;
   local function TargetIconsChanged()
     ns.UpdateBlizzardDisplays();
@@ -277,21 +392,21 @@ function ns.BuildSettings()
     if ns.UpdateObjectName then ns.UpdateObjectName(); end
     if ns.UpdateLootEffect then ns.UpdateLootEffect(); end
   end
-  local LOOT_EFFECT_KEYS = { "lootEffectOre", "lootEffectHerbs", "lootEffectQuest" };
+  local LOOT_EFFECT_KEYS = { "lootEffectOre", "lootEffectHerbs" };
   local function LootEffectOwnedElsewhere(key) return ns.LootEffectOwnedElsewhere ~= nil and ns.LootEffectOwnedElsewhere(key) end
   local function NoLootEffect() return not ns.LootEffectSupported end
   -- Checked while any sub-option is on and grey while they differ, like Show Target Icons. Clicking it sets
-  -- all three. It locks while Forever Loot Sparkles owns any of them, so the locked rows stay together under
+  -- both. It locks while Forever Loot Sparkles owns any of them, so the locked rows stay together under
   -- one conflict box; a free sub-option still works on its own.
   Add({ kind = kind.Checkbox, name = L.OPTION_LOOT_EFFECT, desc = L.OPTION_LOOT_EFFECT_DESC,
-    default = DEFAULTS.lootEffectOre or DEFAULTS.lootEffectHerbs or DEFAULTS.lootEffectQuest,
+    default = DEFAULTS.lootEffectOre or DEFAULTS.lootEffectHerbs,
     hidden = NoLootEffect,
     locked = function()
       for _, key in ipairs(LOOT_EFFECT_KEYS) do if LootEffectOwnedElsewhere(key) then return true end end
       return false;
     end,
-    get = function() return db.lootEffectOre or db.lootEffectHerbs or db.lootEffectQuest end,
-    partial = function() return not (db.lootEffectOre == db.lootEffectHerbs and db.lootEffectHerbs == db.lootEffectQuest) end,
+    get = function() return db.lootEffectOre or db.lootEffectHerbs end,
+    partial = function() return db.lootEffectOre ~= db.lootEffectHerbs end,
     set = function(_, value)
       for _, key in ipairs(LOOT_EFFECT_KEYS) do db[key] = value; end
       LootEffectChanged();
@@ -299,7 +414,6 @@ function ns.BuildSettings()
   for _, option in ipairs({
     { L.OPTION_LOOT_EFFECT_ORE, "lootEffectOre", L.OPTION_LOOT_EFFECT_ORE_DESC },
     { L.OPTION_LOOT_EFFECT_HERBS, "lootEffectHerbs", L.OPTION_LOOT_EFFECT_HERBS_DESC },
-    { L.OPTION_LOOT_EFFECT_QUEST, "lootEffectQuest", L.OPTION_LOOT_EFFECT_QUEST_DESC },
   }) do
     local key = option[2];
     Checkbox(option[1], key, {

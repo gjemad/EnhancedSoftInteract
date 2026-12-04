@@ -35,6 +35,7 @@ HUD\Fade.lua
 HUD\Layout.lua
 HUD\Appearance.lua
 HUD\Display.lua
+HUD\Objective.lua
 Styles\LevelUpLine.lua
 Styles\RunicLine.lua
 Styles\FloatingText.lua
@@ -44,12 +45,15 @@ Feat\SkinningRange.lua [ExcludeLoadGameType standard]
 Feat\Gamepad_Camelot.lua [ExcludeLoadGameType standard, classic][AllowLoadGameType camelot]
 Feat\ObjectNames.lua [ExcludeLoadGameType classic]
 Feat\LootEffect.lua [ExcludeLoadGameType classic]
+Feat\BobberSpotlight.lua [ExcludeLoadGameType classic]
 Feat\Target.lua
 Feat\HideBlizzard.lua
 Feat\Persistence.lua
 Feat\Targeting.lua
 Feat\DynamicArc.lua
 Feat\PickPocket.lua
+Feat\FishingSkill.lua
+Feat\FishingCast.lua
 Feat\DebugLog.lua
 Feat\InteractionCast.lua
 Feat\Debug.lua

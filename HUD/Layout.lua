@@ -31,7 +31,8 @@ function ns.SetupLayout(hud)
   -- native mouse cursors (Cursors.lua, triangle included).
   local function AnchorIcon()
     local side = EnhancedSoftInteractDB.swapIconAndKey and "RIGHT" or "LEFT";
-    local key = frame.colorKey and NormalizeCursorKey(frame.colorKey);
+    local artKey = frame.iconArtKey or frame.colorKey; --iconArtKey: art drawn in another type's color
+    local key = artKey and NormalizeCursorKey(artKey);
     local offset = key and ns.IconArtOffset(frame.icon, key, frame.iconFromFileID);
     local nudgeX, nudgeY = 0, 0;
     local width, height = ns.styles.IconDimensions(frame, EnhancedSoftInteractDB);
@@ -109,14 +110,13 @@ function ns.SetupLayout(hud)
   -- a secret region. Keep font sizes fixed so glyph rasterization cannot step during the transition.
   local REQ_NAME_SCALE, REQ_TEXT_SCALE = 0.82, 0.65;
   local REQ_TEXT_Y = -0.47; --with NameOffset's 0.32, room for tall capitals and deep descenders (Morpheus, Skurri)
-  local REQ_NAME_GREY = 0.8;
-  -- The skill-up icon (Blizzard's 13 x 15 recipe list arrows) is anchored to the name and centered between
-  -- the interaction icon and the name's text, at least SKILL_GAP from the text. With no
-  -- interaction icon on its left, it centers between the name column's edge and the text. It follows the
-  -- name through the status transition, and with a status line it moves STATUS_PULL of the way toward
-  -- SKILL_GAP from the smaller name. It is drawn at SKILL_SCALE at Normal (font size 17.6) and
-  -- follows the font size.
-  local SKILL_W, SKILL_H, SKILL_GAP, SKILL_SCALE, SKILL_FONT, STATUS_PULL = 13, 15, 3, 1, 17.6, 0.5;
+  local REQ_NAME_GREY = 0.8; --the compact name of a target that is out of range or can't be used
+  -- The skill-up icon (Blizzard's 13 x 15 recipe list arrows) is centered between the interaction icon and
+  -- the full-size name's text, at least SKILL_GAP from the text. With no interaction icon on its left, it
+  -- centers between the name column's edge and the text. It stays at that place, at the ready name's
+  -- height, when a status line shows, so it doesn't move with the name. It is drawn at SKILL_SCALE at
+  -- Normal (font size 17.6) and follows the font size.
+  local SKILL_W, SKILL_H, SKILL_GAP, SKILL_SCALE, SKILL_FONT = 13, 15, 3, 1, 17.6;
   -- The visible art reaches this far from the interaction icon's center, in icon widths: Forever's
   -- mining pick fills about 74% of its crosshair texture.
   local ICON_ART_REACH = 0.37;
@@ -126,17 +126,22 @@ function ns.SetupLayout(hud)
     frame.statusAmount = amount;
     local c = frame.nameColor;
     frame.name:SetTextColor(c[1], c[2], c[3]);
-    frame.compactName:SetTextColor(REQ_NAME_GREY, REQ_NAME_GREY, REQ_NAME_GREY);
+    -- A hint or quest objective under the name leaves its color; only a target that is out of range or
+    -- can't be used greys it.
+    if frame.outOfRange or frame.requirementText or ns.IsUnableKey(frame.colorKey) then
+      frame.compactName:SetTextColor(REQ_NAME_GREY, REQ_NAME_GREY, REQ_NAME_GREY);
+    else
+      frame.compactName:SetTextColor(c[1], c[2], c[3]);
+    end
     frame.nameOffsetY = ns.styles.NameOffset(frame, db, amount);
-    frame.name:SetPoint("CENTER", frame.box, "LEFT",
-      frame.nameLeft + frame.nameWidth * 0.5, frame.nameOffsetY);
+    local nameX = frame.nameLeft + frame.nameWidth * 0.5;
+    frame.name:SetPoint("CENTER", frame.box, "LEFT", nameX, frame.nameOffsetY);
     frame.compactName:SetPoint("CENTER", frame.name, "CENTER");
     if frame.skillTextWidth then
-      local half = frame.skillTextWidth * (1 - amount + REQ_NAME_SCALE * amount) * 0.5;
-      local closest = half + frame.skillGap + frame.skillIconWidth * 0.5;
-      local centered = math.max(closest, (half + frame.skillEdge) * 0.5);
-      local x = centered + (closest - centered) * STATUS_PULL * amount;
-      frame.skillIcon:SetPoint("CENTER", frame.name, "CENTER", -x, 0);
+      local half, edge = frame.skillTextWidth * 0.5, frame.skillReadyEdge;
+      local x = math.max(half + frame.skillGap + frame.skillIconWidth * 0.5, (half + edge) * 0.5);
+      frame.skillIcon:SetPoint("CENTER", frame.box, "LEFT", frame.skillAnchor + edge - x,
+        ns.styles.NameOffset(frame, db, 0));
     end
     frame.name:SetAlpha(1 - amount);
     frame.compactName:SetAlpha(amount);
@@ -144,10 +149,25 @@ function ns.SetupLayout(hud)
     frame.requirement:SetShown(amount > 0);
     frame.statusShadow:SetAlpha(0.35 * amount);
     frame.statusShadow:SetShown(amount > 0);
+    frame.objectiveMarker:SetAlpha(amount);
+  end
+
+  -- The status line: a requirement (red, the target can't be used), else "Move closer", else "Unusable"
+  -- (red) for any other Unable cursor in reach, else a hint such as "Fish may get away" (gold like "Move
+  -- closer", the target still usable), else a quest objective in the tooltip's color when Quest Objectives
+  -- puts it there (HUD\Objective.lua), else an NPC's title in white (Show NPC Titles), else none. A status
+  -- the nameplate shows (plateStatus, the Fishing skill line) isn't repeated here, and keeps "Unusable" away.
+  local function UnusableText()
+    return not frame.requirementText and not frame.outOfRange and not frame.plateStatus
+      and ns.IsUnableKey(frame.colorKey) and ns.L.HUD_UNUSABLE or nil;
+  end
+  local function StatusText()
+    return frame.requirementText or (frame.outOfRange and ns.L.HUD_MOVE_CLOSER) or UnusableText()
+      or frame.hintText or hud.ObjectiveStatusText() or frame.titleText;
   end
 
   local function StyleName(animate)
-    local text = frame.requirementText or (frame.outOfRange and ns.L.HUD_MOVE_CLOSER);
+    local text = StatusText();
     local to = text and 1 or 0;
     if not (animate and frame.statusAmount ~= nil) then
       statusTween:Stop();
@@ -180,7 +200,7 @@ function ns.SetupLayout(hud)
   local function UpdateLayout(animate)
     local db = EnhancedSoftInteractDB;
     local minName = ns.styles.NameMinWidth(db);
-    local maxName = math.max(minName, ns.styles.Size(db).nameMaxWidth);
+    local maxName = ns.styles.NameMaxWidth(db);
     AnchorIcon();
     local cell = ns.styles.CellSize(db);
     local padding = ns.styles.SidePadding(db);
@@ -218,17 +238,19 @@ function ns.SetupLayout(hud)
       end
     end
     frame.nameFontScale = nameFontScale; --for the test tools
-    local text = frame.requirementText or (frame.outOfRange and ns.L.HUD_MOVE_CLOSER);
+    local text = StatusText();
     local statusWidth = minName;
+    frame.statusTextWidth = nil;
+    local readyWidth = nameWidth; --the column without a status line, which the skill-up icon is placed by
     if text then
-      statusWidth = FitWidth(text, ns.styles.Size(db).fontSize * textScale, 0);
+      statusWidth, frame.statusTextWidth = FitWidth(text, ns.styles.Size(db).fontSize * textScale, 0);
       nameWidth = math.max(nameWidth, statusWidth);
     end
     -- The skill-up icon needs room before the name's text. What the column doesn't leave is added
     -- outside it, so the name column and the cast bar keep the text's width. The same
     -- room goes on both sides, so full-width lines stay centered on the name and the cast bar.
     -- A secret name has no width to place the icon by, so it shows none.
-    local skillAtlas = nameTextWidth and db.showSkillUp and ns.SkillUpAtlas(frame.skillUp);
+    local skillAtlas = nameTextWidth and ns.SkillIconAllowed(frame.colorKey) and ns.SkillUpAtlas(frame.skillUp);
     local skillUnit = ns.styles.Size(db).fontSize / SKILL_FONT;
     if skillAtlas then
       local room = (nameWidth - math.min(nameTextWidth, nameWidth)) * 0.5;
@@ -238,10 +260,15 @@ function ns.SetupLayout(hud)
     -- Prepare the text and a full line before showing it, including the first target after /reload.
     if text then
       frame.requirement:SetText(text);
-      if frame.outOfRange and not frame.requirementText then
-        frame.requirement:SetTextColor(1, 0.82, 0.35);
-      else
+      if frame.requirementText or UnusableText() then
         frame.requirement:SetTextColor(RED_FONT_COLOR:GetRGB());
+      elseif not (frame.outOfRange or frame.hintText) and hud.ObjectiveStatusText() then
+        local objective = frame.objective; --a quest objective keeps the tooltip's color
+        frame.requirement:SetTextColor(objective.r, objective.g, objective.b);
+      elseif not (frame.outOfRange or frame.hintText) then --an NPC's title
+        frame.requirement:SetTextColor(1, 1, 1);
+      else --"Move closer" and the hints share its gold
+        frame.requirement:SetTextColor(1, 0.82, 0.35);
       end
     end
     frame.requirement:SetFont(ns.styles.Font(db), ns.styles.Size(db).fontSize * textScale, ns.styles.FontFlags());
@@ -293,6 +320,12 @@ function ns.SetupLayout(hud)
     local iconRight = ns.styles.ShowIcon(db) and not db.swapIconAndKey
       and ns.styles.CellCenter(db) + ns.styles.IconDimensions(frame, db) * ICON_ART_REACH;
     frame.skillEdge = frame.nameLeft + nameWidth * 0.5 - (iconRight or left);
+    -- The interaction icon's visible left edge, where Extend Cast Bar starts the bar (Helpers\CastBar.lua).
+    frame.iconArtLeft = iconRight and ns.styles.CellCenter(db) - ns.styles.IconDimensions(frame, db) * ICON_ART_REACH;
+    -- The skill-up icon keeps its distance from that edge as it is without a status line, so a wider
+    -- status line, which moves the interaction icon out, takes the skill-up icon along.
+    frame.skillAnchor = iconRight or left;
+    frame.skillReadyEdge = frame.nameLeft + readyWidth * 0.5 - frame.skillAnchor;
     -- Center the name column, rather than the combined icon/name/key width. Resizing an outer column
     -- must not slide the name and status sideways. The cached offset also informs pixel snapping.
     frame.boxOffsetX = width * 0.5 - frame.nameLeft - nameWidth * 0.5;
@@ -301,6 +334,7 @@ function ns.SetupLayout(hud)
     SetIconSide(); --center the artwork in its reserved side cells
     ns.styles.Layout(frame);
     ns.CastBar.Layout(frame);
+    hud.UpdateObjective(); --after the cast bar, whose height it sits under
     if frame.onLayout then frame.onLayout(width); end --the preview widens its window to fit the HUD
   end
 

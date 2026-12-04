@@ -27,8 +27,11 @@ ns.AddLanguage("enUS", "English", nil, {
   ----  HUD  ----
   HUD_MOVE_CLOSER = "Move closer",
   HUD_IN_COMBAT = "In combat",
+  HUD_UNUSABLE = "Unusable",
   HUD_ALREADY_PICKED = "Already pickpocketed",
   HUD_SKILL_TOO_LOW = "Too low skill level (%d/%d)", --your skill, the skill the node needs
+  HUD_FISH_MAY_GET_AWAY = "Fish may get away (%s/%d)", --your Fishing skill with its bonus from your pole and lures, the skill at which every cast catches
+  HUD_FISH_SKILL_TOO_LOW = "Too low skill level (%s/%d)", --your Fishing skill with its bonus from your pole and lures, the skill the zone needs
   HUD_KEY_NUMPAD = "N%s", --a numpad key on the button: the digit or symbol, as in N3 or N+
 
   ----  HUD styles  ----
@@ -68,6 +71,8 @@ ns.AddLanguage("enUS", "English", nil, {
   OPTION_LANGUAGE_RELOAD = "Reload Needed",
   OPTION_LANGUAGE_RELOAD_TEXT = "Type /reload to switch the language.",
   VALUE_LANGUAGE_AUTO = "Game Language",
+  OPTION_NPC_TITLES = "Show NPC Titles",
+  OPTION_NPC_TITLES_DESC = "Shows an NPC's title, such as <Innkeeper>, under its name.",
   OPTION_SHOW_ICON = "Show Icon",
   OPTION_SHOW_ICON_DESC = "Shows the interaction icon in the HUD.",
   OPTION_SHOW_BUTTON = "Show Interact Button",
@@ -79,12 +84,16 @@ ns.AddLanguage("enUS", "English", nil, {
   VALUE_BUTTON_PLUNDERSTORM = "Plunderstorm",
   OPTION_SWAP_SIDES = "Swap Icon and Interact Button positions",
   OPTION_SWAP_SIDES_DESC = "Moves the icon to the right side and the interact button to the left.",
-  OPTION_SKILL_UP = "Show Skill-Up Icon",
-  OPTION_SKILL_UP_DESC = "Shows an icon next to the name when the target can raise your profession skill.",
+  OPTION_MIN_WIDTH = "Minimum Width",
+  OPTION_MIN_WIDTH_DESC = "Sets how narrow the name's space in the HUD can get. Short names leave it this wide.\n\nThe value is for the Normal size. Small and Large scale it.",
+  OPTION_MAX_WIDTH = "Maximum Width",
+  OPTION_MAX_WIDTH_DESC = "Sets how wide the name's space in the HUD can get. Longer names get a smaller font, then end in \"...\".\n\nThe value is for the Normal size. Small and Large scale it.",
   OPTION_CAST_BAR = "Enable Cast Bar",
   OPTION_CAST_BAR_DESC = "Shows a cast bar in the HUD while you gather or open something.",
   OPTION_CAST_TIMER = "Show Cast Bar Timer",
   OPTION_CAST_TIMER_DESC = "Shows the seconds left on your cast.",
+  OPTION_CAST_EXTEND = "Extend Cast Bar",
+  OPTION_CAST_EXTEND_DESC = "Starts the cast bar under the interaction icon. It still ends where the name ends.",
   OPTION_HIDE_GAME_CAST_BAR = "Auto Hide Default Cast Bar",
   OPTION_HIDE_GAME_CAST_BAR_DESC = "Hides the default cast bar while the HUD shows a cast.",
   OPTION_CAST_CLICKED = "Show for Clicked Objects",
@@ -104,8 +113,6 @@ ns.AddLanguage("enUS", "English", nil, {
   OPTION_INTERACT_ARC_DYNAMIC_DESC = "Dynamic starts wide and narrows when several targets stand close together.",
   OPTION_DYNAMIC_ARC_SETTINGS = "Dynamic Arc Settings",
   OPTION_DYNAMIC_ARC_SETTINGS_DESC = "Opens the settings for when Dynamic narrows and widens the arc.",
-  OPTION_PICK_POCKET = "Pick Pocket with Interact Key",
-  OPTION_PICK_POCKET_DESC = "While you're stealthed, the HUD shows the humanoid in front of you, and your interact key picks its pocket. Turns on soft targeting for enemies while you're stealthed and out of combat.",
 
   ----  Dynamic Interaction Arc window  ----
   ARC_TITLE = "Dynamic Interaction Arc",
@@ -126,10 +133,40 @@ ns.AddLanguage("enUS", "English", nil, {
   ARC_DEFAULTS = "Reset to Defaults",
   VALUE_SECONDS = "%s sec", --the number of seconds
 
+  ----  Settings: Skills  ----
+  SECTION_SKILLS = "Skills",
+  OPTION_SKILL_HERBALISM = "Herbalism",
+  OPTION_SKILL_HERBALISM_DESC = "Shows the HUD on herbs.",
+  OPTION_SKILL_MINING = "Mining",
+  OPTION_SKILL_MINING_DESC = "Shows the HUD on ore veins.",
+  OPTION_SKILL_SKINNING = "Skinning",
+  OPTION_SKILL_SKINNING_DESC = "Shows the HUD on corpses you can skin.",
+  OPTION_SKILL_CAST_BAR = "Show Cast Bar",
+  OPTION_SKILL_CAST_BAR_DESC = "Shows the cast bar in the HUD while you use this skill.",
+  OPTION_SKILL_FISHING = "Fishing",
+  OPTION_SKILL_FISHING_DESC = "Shows the HUD on fishing pools and your bobber, with a note when your Fishing skill is too low for the zone or fish may get away.",
+  OPTION_BOBBER_SPOTLIGHT = "Spotlight Bobber",
+  OPTION_BOBBER_SPOTLIGHT_DESC = "Darkens the water around your fishing bobber so it's easier to spot.",
+  OPTION_BOBBER_RIPPLES = "Bobber Ripples",
+  OPTION_BOBBER_RIPPLES_DESC = "Sends a faint ring of light out from your fishing bobber every few seconds.",
+  OPTION_FISHING_CAST = "Double-Tap to Fish",
+  OPTION_FISHING_CAST_DESC = "With a fishing pole equipped and nothing to interact with, tapping your interact key twice casts Fishing.",
+  OPTION_PICK_POCKET = "Pick Pocket",
+  OPTION_PICK_POCKET_DESC = "While you're stealthed, the HUD shows the humanoid in front of you, and your interact key picks its pocket. Turns on soft targeting for enemies while you're stealthed and out of combat.",
+  OPTION_SKILL_HIDE_MAXED = "Hide Skill-Up Icon at Max Skill",
+  OPTION_SKILL_HIDE_MAXED_DESC = "Hides the skill-up icon while your skill is at its current maximum.",
+
   ----  Settings: Target Displays  ----
   SECTION_TARGET_DISPLAYS = "Target Displays",
-  OPTION_TARGET_TOOLTIP = "Show Target Tooltip",
-  OPTION_TARGET_TOOLTIP_DESC = "Shows the game's tooltip for your soft target.",
+  OPTION_READ_TARGET_TOOLTIP = "Read Target Tooltip",
+  OPTION_READ_TARGET_TOOLTIP_DESC = "Reads the game's target tooltip once for each new target, so the HUD can show your quest objectives and why something can't be used, such as \"Locked\". If your own target tooltip is off, the addon turns it on for that one read and hides it.\n\nTurned off, the HUD shows no quest objectives and no reasons from the tooltip.",
+  OPTION_SHOW_QUEST_OBJECTIVES = "Show Quest Objectives",
+  OPTION_SHOW_QUEST_OBJECTIVES_DESC = "Shows your progress on a quest objective for the target.",
+  OPTION_QUEST_OBJECTIVES = "Objective Style",
+  OPTION_QUEST_OBJECTIVES_DESC = "Sets where the HUD shows your progress on a quest objective.",
+  VALUE_QUEST_OBJECTIVES_COUNT = "Count",
+  VALUE_QUEST_OBJECTIVES_BAR = "Progress Bar",
+  VALUE_QUEST_OBJECTIVES_HEADER = "Header",
   OPTION_TARGET_ICONS = "Show Target Icons",
   OPTION_TARGET_ICONS_DESC = "Shows the game's interaction icon above your soft target.",
   OPTION_TARGET_ICONS_NPC = "NPCs",
@@ -141,13 +178,11 @@ ns.AddLanguage("enUS", "English", nil, {
   OPTION_QUEST_LOOT_EFFECT = "Show Quest Item Loot Effect",
   OPTION_QUEST_LOOT_EFFECT_DESC = "Turns on the game's loot effect for quest items you can loot. To turn it off again, uncheck this and log out and back in. /reload isn't enough.",
   OPTION_LOOT_EFFECT = "Show Target Loot Effect",
-  OPTION_LOOT_EFFECT_DESC = "Shows a loot effect on your soft target when it's an ore vein, a herb or a quest object.",
+  OPTION_LOOT_EFFECT_DESC = "Shows a loot effect on your soft target when it's an ore vein or a herb.",
   OPTION_LOOT_EFFECT_ORE = "Ore Veins",
   OPTION_LOOT_EFFECT_ORE_DESC = "Shows the loot effect on ore veins.",
   OPTION_LOOT_EFFECT_HERBS = "Herbs",
   OPTION_LOOT_EFFECT_HERBS_DESC = "Shows the loot effect on herbs.",
-  OPTION_LOOT_EFFECT_QUEST = "Quest Objects",
-  OPTION_LOOT_EFFECT_QUEST_DESC = "Shows the loot effect on objects you need for a quest.",
   OPTION_PLUMBER_CAST_BAR = "Hide Plumber Cast Bar",
   OPTION_PLUMBER_CAST_BAR_DESC = "Hides the radial cast bar on Plumber's soft target nameplate. This changes Show Cast Bar in Plumber's settings and takes effect after you type /reload.",
   CONFLICT_TITLE = "Conflicting AddOns",
@@ -161,12 +196,15 @@ ns.AddLanguage("enUS", "English", nil, {
   SETTINGS_SUBTITLE = "Customize the HUD here. Use Edit Mode to move it.",
   SETTINGS_MOVE_HUD = "Move HUD in Edit Mode",
   SETTINGS_MOVE_HUD_DESC = "Opens Edit Mode so you can drag the HUD.",
+  SETTINGS_HIDE_PREVIEW = "Hide Preview",
+  SETTINGS_SHOW_PREVIEW = "Show Preview",
+  SETTINGS_PREVIEW_DESC = "Shows or hides the preview, to make more room for the options.",
   SETTINGS_OPEN = "Open Settings", --the button on the HUD in Edit Mode
   SETTINGS_PRESS_KEY = "Press a key",
   SETTINGS_CLEAR = "Clear",
   SETTINGS_OPEN_WINDOW = "Open", --the button that opens a settings window
-  SETTINGS_RESET = "Reset %s", --the option's name
-  SETTINGS_RESET_DESC = "Restores this option to its default: %s.", --the default value
+  SETTINGS_RESET_OPTION = "Reset",
+  SETTINGS_RESET_DEFAULT = "Default: %s", --the default value
   SETTINGS_ON = "On",
   SETTINGS_OFF = "Off",
 
@@ -181,6 +219,10 @@ ns.AddLanguage("enUS", "English", nil, {
   PREVIEW_CAST_DESC = "Shows a cast bar on targets you gather or open.",
   PREVIEW_SECRET = "Secret name",
   PREVIEW_SECRET_DESC = "Shows a target whose name the game keeps secret from addons.",
+  PREVIEW_OBJECTIVE = "Objective",
+  PREVIEW_OBJECTIVE_DESC = "Shows the target as part of a quest objective.",
+  -- The preview's sample quest objective, as the game's tooltip writes one.
+  PREVIEW_OBJECTIVE_TEXT = "Supplies found: %d/%d", --how many found, how many needed
 
   ----  About page  ----
   ABOUT = "About",
@@ -227,4 +269,12 @@ ns.AddLanguage("enUS", "English", nil, {
   --     ["Silverleaf"] = "Silberblatt",
   --   },
   NODE_NAMES = {},
+
+  ----  Fishing areas  ----
+  -- Optional. Zones are found by ID in every language; these sub-zones, whose Fishing skill differs from
+  -- their zone's, are found by name. A language file pairs the English name with the name the game shows:
+  --   FISHING_AREA_NAMES = {
+  --     ["Jaguero Isle"] = "(the sub-zone's name in your language)",
+  --   },
+  FISHING_AREA_NAMES = {},
 });

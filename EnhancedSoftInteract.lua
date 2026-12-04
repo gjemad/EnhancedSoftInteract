@@ -20,20 +20,24 @@ local build = select(4, GetBuildInfo());
 local forever = build >= 16000 and build < 20000;
 local DEFAULTS = {
   -- Target icons are on by default only on Forever.
-  enabled = true, showBlizzardTooltip = false, showNpcIcons = forever, showObjectIcons = forever, showObjectNames = true,
-  showQuestLootEffect = false, lootEffectOre = true, lootEffectHerbs = true, lootEffectQuest = false,
+  enabled = true, showNpcIcons = forever, showObjectIcons = forever, showObjectNames = true,
+  showQuestLootEffect = false, lootEffectOre = true, lootEffectHerbs = true,
+  readTargetTooltip = true, showQuestObjectives = true, questObjectives = "bar", showNpcTitles = false, showPreview = true,
   forceInteractKey = true, forceInteractIcons = true,
   language = "auto", showIcon = true, elvShowIcon = false, swapIconAndKey = false, showKey = true, hudSize = "normal",
-  showSkillUp = true, castBarEnabled = true, castBarTimer = true, castBarHideGame = true, castBarClicked = true, hudStyle = "levelup",
+  castBarEnabled = true, castBarTimer = true, castBarHideGame = true, castBarClicked = true, castBarExtend = false, hudStyle = "levelup",
   -- Retail defaults to Plunderstorm keys; Forever and the Classic clients default to the Classic keys.
   elvFont = "PT Sans Narrow", keyStyle = build >= 100000 and "plunderstorm" or "classic",
   -- The game's own defaults are 10 yards, straight ahead.
   interactRange = 20, interactArc = 1,
-  pickPocket = true,
+  skillHerbalism = true, skillMining = true, skillSkinning = true, skillUpHideMaxed = true, skillFishing = true, castBarHerbalism = true, castBarMining = true,
+  castBarSkinning = true, castBarFishing = true, bobberSpotlight = false, bobberRipples = false, fishingCast = true, pickPocket = true,
 };
 -- Each settings slider's {min, max, step}.
 local SLIDER_RANGES = {
   interactRange = {5, 45, 1},
+  -- Widths at Normal; hudMinWidth and hudMaxWidth have no default here, since each style has its own.
+  hudMinWidth = {50, 300, 5}, hudMaxWidth = {150, 450, 5},
 };
 
 local MEDIA = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\]];
@@ -109,6 +113,7 @@ local function CreateHUD(frame)
   ns.SetupKeyCap(hud);
   ns.SetupInteraction(hud);
   ns.SetupFade(hud);
+  ns.SetupObjective(hud);
   ns.SetupLayout(hud);
   ns.SetupAppearance(hud);
   ns.SetupDisplay(hud);
@@ -157,12 +162,17 @@ local function OnSoftInteractChanged(oldTarget, newTarget, fromRangeCheck)
   end
   frame.fadeToken = (frame.fadeToken or 0) + 1;
   local target, changed;
-  -- With no soft interact target, a stealthed rogue's Pick Pocket target can show (Feat\PickPocket.lua).
-  local pick = not newTarget and EnhancedSoftInteractDB.enabled and ns.PickPocketTarget and ns.PickPocketTarget();
-  if newTarget and EnhancedSoftInteractDB.enabled then
-    target, changed = hud.OnSoftTargetChanged(newTarget);
-  elseif pick then
+  -- A stealthed rogue's Pick Pocket target can take the HUD from the soft interact target
+  -- (Feat\PickPocket.lua weighs the two).
+  local enabled = EnhancedSoftInteractDB.enabled;
+  local soft = newTarget and enabled and hud.ResolveSoftTarget(newTarget);
+  if soft and ns.SkillHidesTarget(soft) then soft = nil; end --its skill is off in the Skills section
+  local pick = enabled and ns.PickPocketTarget and ns.PickPocketTarget(soft or nil);
+  frame.pickShown = pick and true or false;
+  if pick then
     target, changed = hud.ShowSpellTarget(pick);
+  elseif soft then
+    target, changed = hud.OnSoftTargetChanged(newTarget, fromRangeCheck, soft);
   else
     frame.targetState = nil;
     frame.inRangeTarget = nil;
@@ -171,6 +181,7 @@ local function OnSoftInteractChanged(oldTarget, newTarget, fromRangeCheck)
   ns.RefreshInteractionCastBar();
   if ns.UpdateObjectName then ns.UpdateObjectName(); end
   if ns.UpdateLootEffect then ns.UpdateLootEffect(); end
+  if ns.UpdateBobberSpotlight then ns.UpdateBobberSpotlight(); end
   -- Selected debug sources retain clears/repeats while open; unchanged range polls stay silent.
   if ns.DebugSoftTarget and (not fromRangeCheck or changed) then
     ns.DebugSoftTarget(oldTarget, newTarget, target, EnhancedSoftInteractDB.enabled and "active" or "disabled", fromRangeCheck);
@@ -179,9 +190,11 @@ end
 ns.OnSoftInteractChanged = OnSoftInteractChanged;
 
 -- The game doesn't always re-send PLAYER_SOFT_INTERACT_CHANGED when you walk into or out of interact
--- range (seen with skinnable corpses), while the mouse cursor updates on its own. So while the HUD shows a
--- target, rangeWatcher checks that target again every RANGE_CHECK_INTERVAL seconds, and the repeat filter
--- skips unchanged checks. It leaves a target with a secret GUID (combat, instances) to the game's event.
+-- range (seen with skinnable corpses, and never for a locked chest, whose cursor stays the same), while
+-- the mouse cursor updates on its own. So while the HUD shows a target, rangeWatcher checks that target
+-- again every RANGE_CHECK_INTERVAL seconds, and the repeat filter skips unchanged checks. A secret GUID
+-- (combat, instances) can't be compared, but any new target comes with the game's event, so a secret
+-- target the HUD shows from that event is still the same one (frame.lastSecret).
 local RANGE_CHECK_INTERVAL = 0.2;
 local rangeWatcher = CreateFrame("Frame", nil, frame);
 local sinceRangeCheck = 0;
@@ -191,7 +204,14 @@ rangeWatcher:SetScript("OnUpdate", function(_, elapsed)
   sinceRangeCheck = 0;
   if not frame:IsShown() or frame.fadingOut or frame.inEditMode then return end
   local guid = UnitGUID("softinteract");
-  if not guid or issecretvalue(guid) or guid ~= frame.lastTarget then return end
+  if not guid then return end
+  -- While a Pick Pocket target holds the HUD, the soft interact target behind it is weighed again.
+  if frame.pickShown then OnSoftInteractChanged(guid, guid, true); return end
+  if issecretvalue(guid) then
+    if not frame.lastSecret then return end
+  elseif guid ~= frame.lastTarget then
+    return;
+  end
   OnSoftInteractChanged(guid, guid, true);
 end);
 
@@ -247,8 +267,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
   elseif event == "PLAYER_SOFT_INTERACT_CHANGED" then
     OnSoftInteractChanged(...);
   elseif event == "PLAYER_SOFT_TARGET_INTERACTION" then
+    -- Only a HUD that shows a target or sample pulses. After the target went, the HUD waits for a running
+    -- pulse before it fades, so a key pressed then would restart the pulse and keep the HUD up.
     for _, h in ipairs(huds) do
-      if h.frame:IsShown() and not h.frame.fadingOut then h.PlayInteractPulse("game"); end
+      local f = h.frame;
+      if f:IsShown() and not f.fadingOut and (f.lastAction or f.sampleName) then h.PlayInteractPulse("game"); end
     end
   elseif event == "GAME_PAD_ACTIVE_CHANGED" then
     ns.gamepadActive = (...) and true or false; --payload: isActive
@@ -279,6 +302,11 @@ function ns.SetIconSide() for _, h in ipairs(huds) do h.SetIconSide(); end end
 function ns.UpdateFont() for _, h in ipairs(huds) do h.UpdateFont(); end end
 function ns.UpdateKeyCap() for _, h in ipairs(huds) do h.UpdateKeyCap(); end end
 function ns.UpdateLayout() for _, h in ipairs(huds) do h.UpdateLayout(); end end
+-- Resolves the soft target again, after a setting that changes what the HUD says about it.
+function ns.RefreshSoftTarget()
+  local guid = UnitGUID("softinteract");
+  OnSoftInteractChanged(guid, guid);
+end
 -- The interaction pulse on the real HUD, for an interaction the game doesn't report (Pick Pocket).
 function ns.PlayTargetPulse()
   if frame:IsShown() and not frame.fadingOut then hud.PlayInteractPulse("game"); end
