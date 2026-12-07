@@ -19,10 +19,10 @@ local MODES = { count = true, bar = true, header = true };
 local DEFAULT_MODE = "header";
 local SLIDE_TIME = 0.15;
 local TIMER_SCALE, TIMER_GAP, TIMER_CLEARANCE = 0.65, 4, 2; --the timer's font share and gap (Helpers\CastBar.lua)
-local BAR_HEIGHT, BAR_DROP = 9, 11; --units at Normal: the bar's height, and its center below the cast bar's
-local BAR_MIN_WIDTH, BAR_WIDTH_SHARE = 90, 0.8;
+local BAR_HEIGHT, BAR_DROP = 11, 12; --units at Normal: the bar's height, and its center below the cast bar's
+local BAR_MIN_WIDTH, BAR_WIDTH_SHARE = 108, 0.8;
 local HEADER_HEIGHT, HEADER_RISE, HEADER_PADDING = 21, 9, 32;
-local COUNT_FONT_SCALE, LINE_FONT_SCALE = 0.51, 0.65; --of the name's font size
+local COUNT_FONT_SCALE, LINE_FONT_SCALE = 0.6, 0.65; --of the name's font size
 -- The header's art: the dark band with thin gold rails and a gold curl, on the quest tracker sheet
 -- interface/questframe/questtracker2x (texels 1 to 601 by 241 to 321 of 1024 x 512). Forever's own atlas
 -- for the header points to its c60 sheet (8268353), which draws bronze rods instead, so the HUD names the

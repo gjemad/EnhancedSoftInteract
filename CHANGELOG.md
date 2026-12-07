@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.2-alpha (2026-12-07)
+
+### Improvements
+
+- The quest objective progress bar is a little larger.
+
+### Bug fixes
+
+- Fixed an issue where the interact key could talk to an NPC after you picked its pocket while stealthed.
+
 ## 0.7.1-alpha (2026-12-07)
 
 ### Improvements

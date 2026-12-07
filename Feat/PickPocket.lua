@@ -131,6 +131,7 @@ end
 --   1  a soft interact target that can't be used: out of range, a requirement (a herb without Herbalism),
 --      or an Unable cursor
 --   0  an NPC already picked
+-- An attackable soft interact target is left out of the weighing (ns.PickPocketTarget).
 local pickWins = false;
 local function InteractRank(target)
   if target.outOfRange or target.requirementText or ns.IsUnableKey(target.iconKey) then return 1 end
@@ -147,7 +148,10 @@ function ns.PickPocketTarget(soft)
   if not guid then return nil end
   if guid ~= shownGUID then UpdateRange(guid); end
   local done = picked[guid] or false;
-  if soft then
+  -- An NPC you can both talk to and attack, as in Blackrock Depths, is the soft interact target and the soft
+  -- enemy at once. Ranked, the picked NPC would lose and the key would talk to it, so an attackable soft
+  -- interact target never wins.
+  if soft and Known(UnitCanAttack("player", "softinteract")) ~= true then
     local rank = done and 0 or (inRange and 4 or 2);
     if rank < InteractRank(soft) then return nil end
   end
