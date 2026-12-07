@@ -58,7 +58,8 @@ ns.objectIconGlow = glow; --for the test tools
 local anchoredPlate, shownName;
 local hiddenArt;
 
--- The Fishing Bobber's plate shows the Fishing crosshair's hook in place of the game's cog, as the HUD does.
+-- The Fishing Bobber's plate shows the Fishing crosshair's hook in place of the game's cog, as the HUD does,
+-- and a locked object's plate the closed padlock (ns.CLOSED_LOCK) in place of the cog or the open padlock.
 -- The game redraws its icon whenever it likes, so its art stays invisible and this texture sits on top, on
 -- its own frame so it can fade in and out where it is, without the label's rise. A removed plate keeps its
 -- place until the game gives it to another unit, so the hook fades out on it and goes at once when the plate
@@ -143,7 +144,8 @@ local function FadeHook(to, duration)
   end);
 end
 
-local function ShowHook(art, plate, unusable)
+-- locked: the closed padlock in place of the hook.
+local function ShowHook(art, plate, unusable, locked)
   if art ~= hookArt then
     HideHookNow();
     hookArt, hookPlate = art, plate;
@@ -153,7 +155,12 @@ local function ShowHook(art, plate, unusable)
     hookLift = 0;
     PlaceHook();
   end
-  hook:SetAtlas(unusable and HOOK_UNABLE or HOOK);
+  if locked then
+    hook:SetTexture(ns.CLOSED_LOCK[unusable and "UnableLock" or "Lock"]);
+    hook:SetTexCoord(0, 1, 0, 1); --SetTexture keeps the atlas's coordinates
+  else
+    hook:SetAtlas(unusable and HOOK_UNABLE or HOOK);
+  end
   if not hookOn then
     hookOn, hookLeftAt, hookCaughtAt = true, nil, nil;
     hookHolder:Show();
@@ -246,20 +253,30 @@ local function Unusable()
   return hud.outOfRange or ns.IsUnableKey(hud.colorKey);
 end
 
+-- Whether the HUD shows this target as locked (Feat\Target.lua's iconCursor), on a client with the
+-- padlock crosshair, where the HUD draws the closed padlock too.
+local function Locked()
+  local hud = ns.frame;
+  local guid = UnitGUID(UNIT);
+  if not hud or not hud.lastTarget or ns.issecretvalue(guid) or guid ~= hud.lastTarget then return false end
+  return hud.iconCursor == "Lock" and ns.CrosshairAtlasFor("Lock") ~= nil;
+end
+
 -- With object icons off the art stays invisible on the object's plate, which Show Object Names and the
 -- target loot effect keep. With only object icons on,
 -- SoftTargetIconInteract is off and Blizzard's plate code hides this art, so the addon draws it the way
 -- that code does. The game reuses plates, so the art gets its alpha back once it stops being this object's.
 local function UpdateIconArt(db, object)
-  local art, draw, bobber, plate;
+  local art, draw, bobber, locked, plate;
   if db and db.enabled and not ns.PlumberOwnsTargetIcons() and not ns.issecretvalue(object) and object then
     draw = db.showObjectIcons and not db.showNpcIcons;
     bobber = db.showObjectIcons and IconsShown() and ns.IsFishingBobber(UnitGUID(UNIT))
       and C_Texture.GetAtlasInfo(HOOK) and true;
+    locked = not bobber and db.showObjectIcons and IconsShown() and Locked();
     local needsPlate = db.showObjectNames or ns.PlaterDrawsObjectNames()
       or (ns.LootEffectNeedsObjectPlates and ns.LootEffectNeedsObjectPlates(db))
       or (ns.BobberSpotlightNeedsObjectPlates and ns.BobberSpotlightNeedsObjectPlates(db));
-    if draw or bobber or (needsPlate and not db.showObjectIcons) then
+    if draw or bobber or locked or (needsPlate and not db.showObjectIcons) then
       plate = C_NamePlate.GetNamePlateForUnit(UNIT);
       local frame = plate and not plate:IsForbidden() and plate.UnitFrame and plate.UnitFrame.SoftTargetFrame;
       art = frame and frame.Icon;
@@ -267,12 +284,12 @@ local function UpdateIconArt(db, object)
   end
   if hiddenArt and hiddenArt ~= art then hiddenArt:SetAlpha(1); end
   hiddenArt = nil;
-  if not (art and bobber) then LeaveHook(); end
+  if not (art and (bobber or locked)) then LeaveHook(); end
   if not art then return end
-  if bobber then
+  if bobber or locked then
     art:SetAlpha(0);
     hiddenArt = art;
-    ShowHook(art, plate, Unusable());
+    ShowHook(art, plate, Unusable(), locked);
     PaintStatus(hookStatus, plate.UnitFrame.name and plate.UnitFrame.name:GetFontObject());
   elseif draw then
     art:SetAlpha(1);

@@ -22,7 +22,7 @@ local DEFAULTS = {
   -- Target icons are on by default only on Forever.
   enabled = true, showNpcIcons = forever, showObjectIcons = forever, showObjectNames = true,
   showQuestLootEffect = false, lootEffectOre = true, lootEffectHerbs = true,
-  readTargetTooltip = true, showQuestObjectives = true, questObjectives = "bar", showNpcTitles = false, showPreview = true,
+  readTargetTooltip = true, showQuestObjectives = true, questObjectives = "header", showNpcTitles = false, showPreview = true,
   forceInteractKey = true, forceInteractIcons = true,
   language = "auto", showIcon = true, elvShowIcon = false, swapIconAndKey = false, showKey = true, hudSize = "normal",
   castBarEnabled = true, castBarTimer = true, castBarHideGame = true, castBarClicked = true, castBarExtend = false, hudStyle = "levelup",

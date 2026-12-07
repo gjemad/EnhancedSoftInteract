@@ -130,9 +130,8 @@ end
 --  (tooltipCache) until the target changes.
 --  The snapshot: when a new soft target with a readable name arrives and the player's value is 0, the CVar
 --  goes to 1 (Feat\HideBlizzard.lua, while ns.TooltipSnapshotActive) until the lines are read or
---  SNAPSHOT_WAIT runs out, then back. The game draws that tooltip on GameTooltip; a fill for the snapshot
---  target within SNAPSHOT_HIDE stays invisible (alpha 0) and gets its alpha back at the next SetOwner or
---  when it hides. With the player's value at 1 the addon only reads, and the tooltip shows as usual.
+--  SNAPSHOT_WAIT runs out, then back. The addon never hides the tooltip: whatever the game draws for the
+--  soft target shows as usual. With the player's value at 1 the addon only reads.
 ----
 local tooltipCache; --{ name, guid, lines }
 
@@ -165,17 +164,8 @@ local function SoftTooltipLines(name, guid)
   return nil;
 end
 
-local hiddenTooltip = false;
-local function ShowTooltipAgain()
-  if not hiddenTooltip then return end
-  hiddenTooltip = false;
-  GameTooltip:SetAlpha(1);
-end
-ns.ShowTargetTooltipAgain = ShowTooltipAgain;
-
 local SNAPSHOT_WAIT = 0.5; --how long the CVar may stay 1 without a read
-local SNAPSHOT_HIDE = 1; --how long after the snapshot starts a fill for its target stays invisible
-local snapshotUntil, snapshotGuid, snapshotStarted = nil, nil, 0;
+local snapshotUntil, snapshotGuid = nil, nil;
 local snapshotFrame = CreateFrame("Frame");
 snapshotFrame:Hide();
 
@@ -208,8 +198,8 @@ local function StartSnapshot()
   local cache = tooltipCache;
   if cache and cache.guid == guid and cache.name == name then EndSnapshot(); return end
   if not snapshotUntil and GetCVar("SoftTargetTooltipInteract") ~= "0" then return end --the player's own is on
-  snapshotGuid, snapshotStarted = guid, GetTime();
-  snapshotUntil = snapshotStarted + SNAPSHOT_WAIT;
+  snapshotGuid = guid;
+  snapshotUntil = GetTime() + SNAPSHOT_WAIT;
   snapshotFrame:Show();
   ns.UpdateBlizzardDisplays();
 end
@@ -226,12 +216,7 @@ if GameTooltip and GameTooltip.SetWorldCursor then
     local lines = LiveTooltipLines(name); --only what this tooltip shows, never the kept read
     if not lines then return end
     tooltipCache = { name = name, guid = not issecretvalue(guid) and guid or nil, lines = lines };
-    if guid ~= snapshotGuid or GetTime() > snapshotStarted + SNAPSHOT_HIDE then return end
-    hiddenTooltip = true;
-    tooltip:SetAlpha(0);
   end);
-  hooksecurefunc(GameTooltip, "SetOwner", ShowTooltipAgain); --the next tooltip, which SetWorldCursor sets again
-  GameTooltip:HookScript("OnHide", ShowTooltipAgain);
 end
 
 -- Why the tooltip says the object can't be used: the game's "Locked" line (measured on a Waterlogged
@@ -465,9 +450,11 @@ function ns.ResolveTarget(icon, guid, lastInRangeTarget)
   local objective = tooltipLines and QuestObjective(tooltipLines);
   if objective then FollowQuestLog(objective); end
   local title = NpcTitle(guid, object);
-  -- The bobber shows the Fishing hook, and a locked object the game's padlock (Crosshair_Lock_64), in place of
-  -- the generic Interact cog the game gives both.
-  local iconCursor = ns.IsFishingBobber(guid) and "Fishing" or (LOCKED and lockedText == LOCKED and "Lock") or nil;
+  -- The bobber shows the Fishing hook in place of the generic Interact cog the game gives it. A locked object
+  -- shows the closed padlock (ns.CLOSED_LOCK): one with a "Locked" line in place of the cog, and one with the
+  -- Pick Lock cursor in place of that cursor's open padlock.
+  local locked = (LOCKED and lockedText == LOCKED) or cursor == "PickLock";
+  local iconCursor = ns.IsFishingBobber(guid) and "Fishing" or (locked and "Lock") or nil;
   return { name = range.name, knownTarget = knownTarget, hasCursor = hasCursor, iconSource = source,
     iconFromFileID = fromFileID, resolvedKey = resolvedKey, iconKey = key, overrideCursor = override,
     iconCursor = iconCursor,

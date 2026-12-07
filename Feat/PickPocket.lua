@@ -31,7 +31,7 @@ local PICK_WINDOW = 1;
 local OUT_OF_RANGE_SETTLE = 0.2;
 local POLL_INTERVAL = 0.05;
 
-local picked = {}; --GUID -> true
+local picked = {}; --GUID or secret key -> true
 local pendingGUID, pendingUntil = nil, 0;
 local shownGUID, inRange, rangeCandidate, rangeSince;
 local lastSignature;
@@ -42,6 +42,24 @@ local combatStarted = false;
 local function Known(value)
   if issecretvalue(value) then return nil end
   return value;
+end
+
+-- In instances and some open-world spots the soft enemy's GUID, name and creature type are secret (an elite
+-- in a 2026-12-07 capture). A secret GUID can't be compared, but every new soft enemy comes with
+-- PLAYER_SOFT_ENEMY_CHANGED, so until the next one it stays the same NPC: it gets the key "secret:<n>",
+-- with n counted up at each event. The event can come again for the same NPC, which then counts as new.
+local secretSerial = 0;
+local SECRET_PREFIX = "secret:";
+
+-- The soft enemy's GUID, its secret key, or nil.
+local function EnemyKey()
+  local guid = UnitGUID("softenemy");
+  if issecretvalue(guid) then return SECRET_PREFIX .. secretSerial end
+  return guid;
+end
+
+local function IsSecretKey(key)
+  return type(key) == "string" and key:sub(1, #SECRET_PREFIX) == SECRET_PREFIX;
 end
 
 local function KnowsSpell()
@@ -68,18 +86,19 @@ function ns.PickPocketSoftEnemy()
   return Active() and SOFT_ENEMY_BOTH or nil;
 end
 
--- The soft enemy's GUID when it can be picked, else nil.
+-- The soft enemy's key (EnemyKey) when it can be picked, else nil.
 local function Candidate()
   if not Active() then return nil end
   local unit = "softenemy";
   if Known(UnitExists(unit)) ~= true then return nil end
-  local guid = Known(UnitGUID(unit));
+  local guid = EnemyKey();
   if not guid then return nil end
   if Known(UnitIsPlayer(unit)) ~= false or Known(UnitIsDead(unit)) ~= false then return nil end
   -- NPCs in combat, even ones another player tagged, can still be picked.
   if Known(UnitCanAttack("player", unit)) ~= true then return nil end
+  -- A secret creature type counts as pickable; a cast on anything else brings the game's own error.
   local _, typeID = UnitCreatureType(unit);
-  if not PICKABLE_TYPES[Known(typeID) or 0] then return nil end
+  if not issecretvalue(typeID) and not PICKABLE_TYPES[typeID or 0] then return nil end
   return guid;
 end
 
@@ -232,7 +251,9 @@ local function MarkPicked(guid)
   Refresh();
 end
 
+-- Loot sources are secret when the NPC's GUID is, so for a secret key any loot in the window counts.
 local function LootSourceMatches(guid)
+  if IsSecretKey(guid) then return true end
   for slot = 1, (Known(GetNumLootItems()) or 0) do
     local sources = { GetLootSourceInfo(slot) };
     for i = 1, #sources, 2 do
@@ -265,7 +286,7 @@ watcher:SetScript("OnEvent", function(_, event, ...)
     if Known(select(spellArg, ...)) ~= PICK_POCKET then return end
     if event == "UNIT_SPELLCAST_SENT" then
       castToken = castToken + 1;
-      pendingGUID, pendingUntil, pendingSucceeded = Known(UnitGUID("softenemy")), GetTime() + PICK_WINDOW, false;
+      pendingGUID, pendingUntil, pendingSucceeded = EnemyKey(), GetTime() + PICK_WINDOW, false;
       if pendingGUID and pendingGUID == shownGUID and ns.PlayTargetPulse then ns.PlayTargetPulse(); end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
       if not pendingGUID then return end
@@ -293,6 +314,8 @@ watcher:SetScript("OnEvent", function(_, event, ...)
     SetBinding(false);
   elseif event == "PLAYER_REGEN_ENABLED" then
     combatStarted = false;
+  elseif event == "PLAYER_SOFT_ENEMY_CHANGED" then
+    secretSerial = secretSerial + 1;
   end
   -- Stealth and combat change what Feat\Targeting.lua holds SoftTargetEnemy at.
   -- A new interact key changes KeysSignature, so Refresh binds it; the override itself leaves it unchanged.

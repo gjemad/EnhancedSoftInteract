@@ -16,7 +16,7 @@ local _, ns = ...;
 -- target (the game's tooltip often fills a moment after the target arrives) fades in or out over the
 -- HUD's own fade times.
 local MODES = { count = true, bar = true, header = true };
-local DEFAULT_MODE = "bar";
+local DEFAULT_MODE = "header";
 local SLIDE_TIME = 0.15;
 local TIMER_SCALE, TIMER_GAP, TIMER_CLEARANCE = 0.65, 4, 2; --the timer's font share and gap (Helpers\CastBar.lua)
 local BAR_HEIGHT, BAR_DROP = 9, 11; --units at Normal: the bar's height, and its center below the cast bar's
@@ -58,6 +58,13 @@ local function PaintMarker(texture, done, size)
     SetAtlas(texture, "UI-QuestTracker-Objective-Nub");
     texture:SetSize(size * 0.7, size * 0.7);
   end
+end
+
+-- How far left of the text the marker's center sits: half its width plus a gap, so the wider check
+-- keeps the same clearance from the text as the nub.
+local MARKER_GAP = 0.25;
+local function MarkerOffset(done, size)
+  return size * ((done and 1.25 or 0.7) * 0.5 + MARKER_GAP);
 end
 
 function ns.SetupObjective(hud)
@@ -215,7 +222,7 @@ function ns.SetupObjective(hud)
     header.text:ClearAllPoints();
     header.text:SetPoint("CENTER", header, "CENTER", 0, 0);
     header.marker:ClearAllPoints();
-    header.marker:SetPoint("CENTER", header.text, "LEFT", -fontSize * 0.55, 0);
+    header.marker:SetPoint("CENTER", header.text, "LEFT", -MarkerOffset(objective.done, fontSize), 0);
   end
 
   -- The status line's text, when the objective goes there: count mode, or a bar with no count to fill.
@@ -247,7 +254,7 @@ function ns.SetupObjective(hud)
       local fontSize = size.fontSize * LINE_FONT_SCALE;
       PaintMarker(marker, objective.done, fontSize);
       marker:ClearAllPoints();
-      marker:SetPoint("CENTER", frame.requirement, "CENTER", -frame.statusTextWidth * 0.5 - fontSize * 0.55, 0);
+      marker:SetPoint("CENTER", frame.requirement, "CENTER", -frame.statusTextWidth * 0.5 - MarkerOffset(objective.done, fontSize), 0);
       marker:SetAlpha(frame.statusAmount or 0);
     end
     local showBar = objective and mode == "bar" and objective.have ~= nil;

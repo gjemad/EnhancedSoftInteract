@@ -159,7 +159,7 @@ ns.AddLanguage("enUS", "English", nil, {
   ----  Settings: Target Displays  ----
   SECTION_TARGET_DISPLAYS = "Target Displays",
   OPTION_READ_TARGET_TOOLTIP = "Read Target Tooltip",
-  OPTION_READ_TARGET_TOOLTIP_DESC = "Reads the game's target tooltip once for each new target, so the HUD can show your quest objectives and why something can't be used, such as \"Locked\". If your own target tooltip is off, the addon turns it on for that one read and hides it.\n\nTurned off, the HUD shows no quest objectives and no reasons from the tooltip.",
+  OPTION_READ_TARGET_TOOLTIP_DESC = "Reads the game's target tooltip once for each new target, so the HUD can show your quest objectives and why something can't be used, such as \"Locked\". If your own target tooltip is off, the addon turns it on for that one read.\n\nTurned off, the HUD shows no quest objectives and no reasons from the tooltip.",
   OPTION_SHOW_QUEST_OBJECTIVES = "Show Quest Objectives",
   OPTION_SHOW_QUEST_OBJECTIVES_DESC = "Shows your progress on a quest objective for the target.",
   OPTION_QUEST_OBJECTIVES = "Objective Style",

@@ -62,10 +62,18 @@ function ns.SetupDisplay(hud)
     if target.overrideCursor then ShowCursor(target.overrideCursor); end
     -- Another cursor's art in the target's own color (the bobber's hook, a locked object's padlock), redrawn on every resolve because
     -- reading the cursor draws the game's art. iconArtKey gives AnchorIcon that art's offsets.
-    frame.iconArtKey = nil;
+    -- iconCursor is kept for the nameplate (Feat\ObjectNames.lua), which draws the closed padlock too.
+    frame.iconArtKey, frame.iconCursor = nil, target.iconCursor;
     if target.iconCursor then
       local name = (ns.IsUnableKey(target.iconKey) and "Unable" or "") .. target.iconCursor;
-      if ns.CrosshairAtlasFor(name) then frame.iconArtKey = ShowCursor(name); end
+      if ns.CrosshairAtlasFor(name) then
+        frame.iconArtKey = ShowCursor(name);
+        local closed = ns.CLOSED_LOCK[name];
+        if closed then
+          frame.icon:SetTexture(closed);
+          frame.icon:SetTexCoord(0, 1, 0, 1); --SetTexture keeps the atlas's coordinates
+        end
+      end
     end
     -- Cursor refreshes supply the artwork; the current style and option own its visibility.
     frame.icon:SetShown(ns.styles.ShowIcon(EnhancedSoftInteractDB));

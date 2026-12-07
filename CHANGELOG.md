@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.1-alpha (2026-12-07)
+
+### Improvements
+
+- Locked objects now show a closed padlock, on the HUD and on their nameplate.
+- The game's target tooltip now shows as usual when the HUD reads it.
+
+### Changes
+
+- Objective Style now defaults to Header.
+
+### Bug fixes
+
+- Fixed an issue where the HUD didn't show Pick Pocket targets for some NPCs while stealthed.
+- Fixed an issue where the check mark of a finished quest objective touched its text.
+
 ## 0.7.0-alpha (2026-12-04)
 
 ### Features

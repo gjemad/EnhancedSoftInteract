@@ -329,7 +329,7 @@ function ns.BuildSettings()
   Checkbox(L.OPTION_READ_TARGET_TOOLTIP, "readTargetTooltip", { desc = L.OPTION_READ_TARGET_TOOLTIP_DESC,
     hidden = NoObjectives, onChange = function()
       ns.UpdateBlizzardDisplays();
-      if not ns.TargetTooltipRead(db) then ns.EndTooltipSnapshot(); ns.ShowTargetTooltipAgain(); end
+      if not ns.TargetTooltipRead(db) then ns.EndTooltipSnapshot(); end
       if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end
       UpdateLayout();
       ns.RefreshSettings();

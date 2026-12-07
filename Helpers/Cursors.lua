@@ -64,6 +64,15 @@ function ns.CrosshairAtlasFor(cursorName)
   return C_Texture.GetAtlasInfo(atlas) and atlas or nil;
 end
 
+-- The game's padlock crosshairs, Lock and Pick Lock alike, show an open lock. Locked objects get the same
+-- art with the shackle closed, written by lock_closed_icon.py in the renderer tools, on the HUD
+-- (HUD\Display.lua) and the nameplate (Feat\ObjectNames.lua). The file names contain "crosshair_", so
+-- IconArtOffset uses the "cursor lock" offsets for them. Keyed by crosshair cursor name.
+ns.CLOSED_LOCK = {
+  Lock = [[Interface\AddOns\EnhancedSoftInteract\Media\Crosshair_LockClosed]],
+  UnableLock = [[Interface\AddOns\EnhancedSoftInteract\Media\Crosshair_UnableLockClosed]],
+};
+
 -- The Fishing Bobber, by the game object ID in its GUID. The game gives it the generic Interact cog, so the
 -- HUD (HUD\Display.lua) and its nameplate (Feat\ObjectNames.lua) draw the Fishing crosshair's hook instead.
 local BOBBER = 35591;
