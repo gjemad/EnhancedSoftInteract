@@ -471,22 +471,23 @@ local function CreatePreviewControls(sample, nextSample, frame)
     return true;
   end
   local function Casting() return state.cast and Applicable("cast") end
-  -- Each new sample shows the next step of the sample objective, the last one finished.
-  local OBJECTIVE_STEPS, OBJECTIVE_NEED, DONE_GREY = { 2, 5, 8 }, 8, 0.5;
+  -- Each new sample shows the next step of the sample quest, the last one ready to turn in.
+  local OBJECTIVE_STEPS, OBJECTIVE_NEED = { 2, 5, 8 }, 8;
   local objectiveStep = 1;
-  local function SampleObjective()
+  local function SampleQuests()
     local have = OBJECTIVE_STEPS[objectiveStep];
     local done = have >= OBJECTIVE_NEED;
-    local shade = done and DONE_GREY or 1;
-    return { text = L.PREVIEW_OBJECTIVE_TEXT:format(have, OBJECTIVE_NEED), count = have .. "/" .. OBJECTIVE_NEED,
-      have = have, need = OBJECTIVE_NEED, done = done or nil, r = shade, g = shade, b = shade };
+    local text = L.PREVIEW_OBJECTIVE_TEXT:format(have, OBJECTIVE_NEED);
+    return { { questID = "preview", title = L.PREVIEW_QUEST_TITLE, ready = done, objectives = {
+      { text = text, label = "preview", count = have .. "/" .. OBJECTIVE_NEED, have = have, need = OBJECTIVE_NEED,
+        done = done or nil } } } };
   end
   RefreshPreview = function()
     if not current.name then return end
     local requirement = Requirement();
-    local objective = state.objective and Applicable("objective") and SampleObjective() or nil;
+    local quests = state.objective and Applicable("objective") and SampleQuests() or nil;
     sample.SetSampleState(Blocked() and "Unable" .. current.cursor or current.cursor, state.range, requirement,
-      state.secret, objective);
+      state.secret, quests);
     ns.CastBar.Preview(preview, Casting() and (state.animate and "loop" or "hold") or nil, sample.PlayInteractPulse);
     for key, box in pairs(toggles) do
       local enabled = Applicable(key);
@@ -598,7 +599,7 @@ local function CreatePage()
   local previewFrame = CreateFrame("Frame", nil, panel, "BackdropTemplate");
   previewFrame:SetPoint("TOPLEFT", 16, -66);
   previewFrame:SetPoint("TOPRIGHT", -20, -66);
-  previewFrame:SetHeight(166);
+  previewFrame:SetHeight(206);
   if C_Texture.GetAtlasInfo("options_frame_child") then
     local border = previewFrame:CreateTexture(nil, "BACKGROUND");
     border:SetAtlas("options_frame_child");
@@ -615,7 +616,7 @@ local function CreatePage()
   hint:SetPoint("TOPRIGHT", -10, -10);
   local preview = CreateFrame("Frame", nil, previewFrame);
   preview:SetPoint("TOP", 0, -22);
-  preview:SetSize(560, 112); --room for a quest objective header above and a bar below
+  preview:SetSize(560, 152); --room for a quest title and two lines below or above the HUD
   preview:SetClipsChildren(true);
   preview.inEditMode = true;
   local sample = ns.AddHUD(preview);
@@ -627,7 +628,7 @@ local function CreatePage()
   local function PlacePreview()
     local shown = EnhancedSoftInteractDB.showPreview ~= false;
     previewFrame:SetShown(shown);
-    scroll:SetPoint("TOPLEFT", 16, shown and -240 or -66);
+    scroll:SetPoint("TOPLEFT", 16, shown and -280 or -66);
     previewToggle:SetText(shown and L.SETTINGS_HIDE_PREVIEW or L.SETTINGS_SHOW_PREVIEW);
   end
   previewToggle:SetScript("OnClick", function()

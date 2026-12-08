@@ -1,5 +1,37 @@
-local _, ns = ...;
+local ADDON_NAME, ns = ...;
 local issecretvalue, GetInteractKeyText, InkOffset = ns.issecretvalue, ns.GetInteractKeyText, ns.InkOffset;
+
+----
+--  Keys drawn as a symbol in place of their label ("Spacebar", "Up Arrow"): white art that the cap tints like
+--  its text. size is the symbol's height in capital heights (CAPITAL font sizes). The spacebar's art is a 2:1
+--  box with the open box symbol in its middle third, and its key is wide times the usual width, like a real
+--  spacebar. The chevron points up; coords (SetTexCoord's eight values) turn it for the other arrows.
+--  key_symbol_textures.py in the renderer tools writes both textures.
+----
+local MEDIA = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\]];
+local CHEVRON = MEDIA .. "KeyChevron";
+local CAPITAL = 0.78;
+local KEY_SYMBOLS = {
+  SPACE = { texture = MEDIA .. "KeySpace", aspect = 2, size = 1, wide = 1.6, coords = {0, 0, 0, 1, 1, 0, 1, 1} },
+  UP = { texture = CHEVRON, aspect = 1, size = 1.15, coords = {0, 0, 0, 1, 1, 0, 1, 1} },
+  DOWN = { texture = CHEVRON, aspect = 1, size = 1.15, coords = {0, 1, 0, 0, 1, 1, 1, 0} },
+  LEFT = { texture = CHEVRON, aspect = 1, size = 1.15, coords = {1, 0, 0, 0, 1, 1, 0, 1} },
+  RIGHT = { texture = CHEVRON, aspect = 1, size = 1.15, coords = {0, 1, 1, 1, 0, 0, 1, 0} },
+};
+
+-- The symbol for a binding's base key ("SPACE", "SHIFT-UP"), or nil.
+local function KeySymbol(key)
+  if type(key) ~= "string" or issecretvalue(key) then return nil end
+  local base = key:match("%-(%-)$") or key:match("([^%-]+)$") or key;
+  return KEY_SYMBOLS[base];
+end
+
+-- A symbol's width and height at a font size.
+local function SymbolSize(symbol, fontSize)
+  local height = symbol.size * CAPITAL * fontSize;
+  return height * symbol.aspect, height;
+end
+ns.SymbolSize = SymbolSize; --Helpers\ModifierKey.lua draws the symbol beside modifier labels
 
 ----
 --  Interact key cap, on Blizzard's key art: the plunderstorm key, else the tutorial key, else a plain
@@ -64,6 +96,12 @@ function ns.SetupKeyCap(hud)
   local cap = CreateFrame("Frame", nil, frame);
   cap.icon = cap:CreateTexture(nil, "ARTWORK");
   cap.text = cap:CreateFontString(nil, "OVERLAY", "GameFontHighlight");
+  -- A key symbol in place of the text, with a drop shadow like the text's.
+  cap.symbolShadow = cap:CreateTexture(nil, "OVERLAY", nil, 0);
+  cap.symbolShadow:SetVertexColor(0, 0, 0, 1);
+  cap.symbol = cap:CreateTexture(nil, "OVERLAY", nil, 1);
+  cap.symbol:Hide();
+  cap.symbolShadow:Hide();
   cap:Hide();
   frame.keyCap = cap;
   ns.ModifierKey.Create(cap);
@@ -173,6 +211,15 @@ function ns.SetupKeyCap(hud)
   -- A blocked interaction dims the input, and Classic (Red) turns to its grey disabled art; the status line
   -- explains why. Press shading still applies.
   local WHITE = {1, 1, 1};
+  -- The key symbol takes the text's color, place and shadow.
+  local function PaintSymbol(r, g, b)
+    if not cap.symbol:IsShown() then return end
+    cap.symbol:SetVertexColor(r, g, b);
+    cap.symbol:SetPoint("CENTER", cap, "CENTER", 0, cap.classic and -(cap.pressDepth or 0) or 0);
+    local x, y = cap.text:GetShadowOffset();
+    cap.symbolShadow:SetShown(x ~= 0 or y ~= 0);
+    cap.symbolShadow:SetPoint("CENTER", cap.symbol, "CENTER", x, y);
+  end
   local function PaintKeyCap()
     local blocked = KeyBlocked();
     for state, slices in ipairs(cap.classicButton or {}) do
@@ -203,6 +250,7 @@ function ns.SetupKeyCap(hud)
       cap.icon:SetVertexColor(1, 1, 1, 1);
       local shade = blocked and 0.75 or 1;
       cap.text:SetTextColor(shade, shade, shade);
+      PaintSymbol(shade, shade, shade);
       local style = ns.styles.Get();
       if style.PaintKeyCap then style.PaintKeyCap(frame, cap); end
       ns.ModifierKey.Paint(frame);
@@ -217,6 +265,7 @@ function ns.SetupKeyCap(hud)
     else
       cap.icon:SetVertexColor(Shaded(blocked and {0.7, 0.7, 0.7} or WHITE));
       cap.text:SetTextColor(Shaded(neutral or cap.textColor));
+      PaintSymbol(Shaded(neutral or cap.textColor));
     end
     local style = ns.styles.Get();
     if style.PaintKeyCap then style.PaintKeyCap(frame, cap, shade, blocked); end
@@ -254,7 +303,11 @@ function ns.SetupKeyCap(hud)
     local size = ns.styles.Size(db);
     if style.KeyText then text = style.KeyText(frame, text); end
     if cap.isGlyph or cap.styleArt ~= style or cap.keyStyle ~= db.keyStyle then StyleKeyCap(); end
+    local symbol = not text:find("|A:", 1, true) and KeySymbol(cap.key) or nil;
+    cap.keySymbol = symbol; --Helpers\ModifierKey.lua draws it beside modifier labels
     local managed = ns.ModifierKey.Prepare(frame, cap.key, text);
+    cap.symbol:Hide();
+    cap.symbolShadow:Hide();
     local glyph = text:match("^|A:([^:|]+):[^|]*|a$");
     glyph = glyph and glyph:gsub("_32$", "_64");
     if glyph and C_Texture.GetAtlasInfo(glyph) then
@@ -289,8 +342,21 @@ function ns.SetupKeyCap(hud)
     keyTextMeasure:SetText(managed and "F" or text);
     local textWidth = keyTextMeasure:GetStringWidth();
     if issecretvalue(textWidth) then textWidth = fontSize * #(managed and "F" or text) * 0.6; end --rough estimate; not seen yet
+    if symbol and not managed then
+      local width, symbolHeight = SymbolSize(symbol, fontSize);
+      cap.text:SetText("");
+      for _, texture in ipairs({ cap.symbol, cap.symbolShadow }) do
+        texture:SetTexture(symbol.texture);
+        texture:SetTexCoord(unpack(symbol.coords));
+        texture:SetSize(width, symbolHeight);
+        texture:Show();
+      end
+      textWidth = width;
+    end
     if style.KeyWidth and not managed then textWidth = math.max(textWidth, style.KeyWidth(frame, height)); end
     local naturalWidth = height * cap.art.aspect * faceShareX;
+    -- The spacebar's key is wider, except Elv's, whose key square shares the panel's edges.
+    if symbol and symbol.wide and not style.flatKey then naturalWidth = naturalWidth * symbol.wide; end
     cap.capWidth = managed and naturalWidth or math.max(naturalWidth,
       textWidth + (style.keyTextPadding or KEY_TEXT_PAD) * 1.3 * size.inputScale);
     cap.capHeight = faceHeight;
@@ -351,7 +417,7 @@ function ns.SetupKeyCap(hud)
   local function UpdateKeyCap()
     local text, key;
     if EnhancedSoftInteractDB.showKey then
-      text, key = GetInteractKeyText();
+      text, key = GetInteractKeyText(frame == ns.frame);
       if not text and frame.sampleName then text = "F"; end --the Edit Mode sample shows "F" when the key is unbound
     end
     cap.key = key;

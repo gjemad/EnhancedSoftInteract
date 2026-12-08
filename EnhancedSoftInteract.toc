@@ -54,6 +54,7 @@ Feat\DynamicArc.lua
 Feat\PickPocket.lua
 Feat\FishingSkill.lua
 Feat\FishingCast.lua
+Feat\SoftInteractKey.lua
 Feat\DebugLog.lua
 Feat\InteractionCast.lua
 Feat\Debug.lua

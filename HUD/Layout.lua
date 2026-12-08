@@ -126,7 +126,7 @@ function ns.SetupLayout(hud)
     frame.statusAmount = amount;
     local c = frame.nameColor;
     frame.name:SetTextColor(c[1], c[2], c[3]);
-    -- A hint or quest objective under the name leaves its color; only a target that is out of range or
+    -- A hint or title under the name leaves its color; only a target that is out of range or
     -- can't be used greys it.
     if frame.outOfRange or frame.requirementText or ns.IsUnableKey(frame.colorKey) then
       frame.compactName:SetTextColor(REQ_NAME_GREY, REQ_NAME_GREY, REQ_NAME_GREY);
@@ -149,13 +149,11 @@ function ns.SetupLayout(hud)
     frame.requirement:SetShown(amount > 0);
     frame.statusShadow:SetAlpha(0.35 * amount);
     frame.statusShadow:SetShown(amount > 0);
-    frame.objectiveMarker:SetAlpha(amount);
   end
 
   -- The status line: a requirement (red, the target can't be used), else "Move closer", else "Unusable"
   -- (red) for any other Unable cursor in reach, else a hint such as "Fish may get away" (gold like "Move
-  -- closer", the target still usable), else a quest objective in the tooltip's color when Quest Objectives
-  -- puts it there (HUD\Objective.lua), else an NPC's title in white (Show NPC Titles), else none. A status
+  -- closer", the target still usable), else an NPC's title in white (Show NPC Titles), else none. A status
   -- the nameplate shows (plateStatus, the Fishing skill line) isn't repeated here, and keeps "Unusable" away.
   local function UnusableText()
     return not frame.requirementText and not frame.outOfRange and not frame.plateStatus
@@ -163,7 +161,7 @@ function ns.SetupLayout(hud)
   end
   local function StatusText()
     return frame.requirementText or (frame.outOfRange and ns.L.HUD_MOVE_CLOSER) or UnusableText()
-      or frame.hintText or hud.ObjectiveStatusText() or frame.titleText;
+      or frame.hintText or frame.titleText;
   end
 
   local function StyleName(animate)
@@ -262,9 +260,6 @@ function ns.SetupLayout(hud)
       frame.requirement:SetText(text);
       if frame.requirementText or UnusableText() then
         frame.requirement:SetTextColor(RED_FONT_COLOR:GetRGB());
-      elseif not (frame.outOfRange or frame.hintText) and hud.ObjectiveStatusText() then
-        local objective = frame.objective; --a quest objective keeps the tooltip's color
-        frame.requirement:SetTextColor(objective.r, objective.g, objective.b);
       elseif not (frame.outOfRange or frame.hintText) then --an NPC's title
         frame.requirement:SetTextColor(1, 1, 1);
       else --"Move closer" and the hints share its gold
@@ -334,7 +329,7 @@ function ns.SetupLayout(hud)
     SetIconSide(); --center the artwork in its reserved side cells
     ns.styles.Layout(frame);
     ns.CastBar.Layout(frame);
-    hud.UpdateObjective(); --after the cast bar, whose height it sits under
+    hud.UpdateObjective(); --after the cast bar, whose timer it slides under
     if frame.onLayout then frame.onLayout(width); end --the preview widens its window to fit the HUD
   end
 

@@ -234,8 +234,7 @@ local function TooltipError(lines)
   return other;
 end
 
--- The quest objective the tooltip ends with: the line's text and color, and its last count ("3/10", or
--- "45%" as 45 of 100) when it has one.
+-- Quest objectives from the soft target tooltip (QuestList below).
 -- The objective's words without counts, percentages or punctuation, to find it in the quest log, whose
 -- text can put the count elsewhere ("3/10 Cactus Apple" against the tooltip's "Cactus Apple: 3/10").
 local function ObjectiveLabel(text)
@@ -266,14 +265,15 @@ local function GroupNames()
   return names;
 end
 
--- The player's own quest objective line: the last objective line in the tooltip that isn't a group member's.
--- The tooltip adds group members' progress for a shared quest: as a QuestPlayer line naming the member above
--- their objectives, or with the member's name in brackets after the objective's text ("0/1 Head of Bangalash
--- (Name)"). The QuestTitle line above it gives the quest.
-local function OwnObjectiveLine(lines, types)
+-- The player's own quest objective lines, in tooltip order, each with the QuestTitle line above it, which
+-- gives the quest. An object can carry several (a box with four quest items). The tooltip adds group members'
+-- progress for a shared quest: as a QuestPlayer line naming the member above their objectives, or with the
+-- member's name in brackets after the objective's text ("0/1 Head of Bangalash (Name)"); those are left out.
+local function OwnObjectiveLines(lines, types)
   local objectiveType, titleType, playerType = types.QuestObjective, types.QuestTitle, types.QuestPlayer;
   local me = BareName(Accessible(UnitName("player")));
-  local group, found, foundTitle, title, other;
+  local group, title, other;
+  local found = {};
   for i = 2, #lines do
     local line = lines[i];
     local lineType, text = Accessible(line.type), Accessible(line.leftText);
@@ -290,20 +290,16 @@ local function OwnObjectiveLine(lines, types)
           if owner == name or owner:sub(1, #name + 1) == name .. " " then member = true; break; end
         end
       end
-      if not member then found, foundTitle = line, title; end
+      if not member then found[#found + 1] = { line = line, title = title }; end
     end
   end
-  return found, foundTitle;
+  return found;
 end
 
--- The player's quest objective in the tooltip: the line's text and color, its last count ("3/10", or "45%"
--- as 45 of 100) when it has one, and the quest ID from the quest heading line above it (type QuestTitle,
--- its `id`), which lets the count follow the quest log. A quest that isn't in the player's log gives none.
-local function QuestObjective(lines)
-  local types = Enum.TooltipDataLineType;
-  if not (types and types.QuestObjective) or #lines < 2 then return nil end
-  local last, title = OwnObjectiveLine(lines, types);
-  if not last then return nil end
+-- One objective line: its text and color, its last count ("3/10", or "45%" as 45 of 100) when it has one,
+-- and the quest ID from the quest heading line above it (type QuestTitle, its `id`), which lets the count
+-- follow the quest log. A quest that isn't in the player's log gives none.
+local function ReadObjective(last, title)
   local questID = title and Accessible(title.id);
   questID = type(questID) == "number" and questID or nil;
   if questID and C_QuestLog and C_QuestLog.IsOnQuest and Accessible(C_QuestLog.IsOnQuest(questID)) == false then
@@ -353,6 +349,88 @@ local function FollowQuestLog(objective)
       return;
     end
   end
+end
+
+ns.FollowQuestLog = FollowQuestLog; --HUD\Objective.lua follows the quests it shows after the target goes
+
+-- Whether a quest can be turned in: the game's answer, else whether every objective listed for it is done.
+local ReadyForTurnIn = C_QuestLog and C_QuestLog.ReadyForTurnIn or _G["IsQuestComplete"]; --Era, TBC and MoP
+function ns.QuestReady(quest)
+  if quest.questID and ReadyForTurnIn then
+    local ready = Accessible(ReadyForTurnIn(quest.questID));
+    if type(ready) == "boolean" then return ready end
+  end
+  for _, objective in ipairs(quest.objectives) do
+    if not objective.done then return false end
+  end
+  return true;
+end
+
+-- The game's tooltip can leave out objectives the player still needs (Forever's Kim'jael's Equipment lists
+-- only the quest items already found), so a quest in the player's log lists all its objectives from the log,
+-- in the log's order, like the game's objective tracker. An objective the tooltip also has keeps its text.
+local function LogObjectives(quest)
+  if not (quest.questID and C_QuestLog and C_QuestLog.GetQuestObjectives) then return end
+  local list = Accessible(C_QuestLog.GetQuestObjectives(quest.questID));
+  if type(list) ~= "table" or not list[1] then return end
+  local fromTooltip = {};
+  for _, objective in ipairs(quest.objectives) do fromTooltip[objective.label] = objective; end
+  local objectives = {};
+  for _, entry in ipairs(list) do
+    local text, have, need = Accessible(entry.text), Accessible(entry.numFulfilled), Accessible(entry.numRequired);
+    if type(text) ~= "string" or text == "" then return end --unreadable: keep the tooltip's lines
+    local label = ObjectiveLabel(text);
+    local objective = fromTooltip[label];
+    if not objective then
+      objective = { text = text, label = label, questID = quest.questID, r = 1, g = 1, b = 1 };
+      if type(have) == "number" and type(need) == "number" and need > 0 then
+        SetCount(objective, tostring(have), tostring(need));
+      elseif Accessible(entry.finished) == true then
+        objective.done = true;
+      end
+      if objective.done then objective.r, objective.g, objective.b = DONE_GREY, DONE_GREY, DONE_GREY; end
+    end
+    objectives[#objectives + 1] = objective;
+  end
+  quest.objectives = objectives;
+end
+
+-- The player's quests for the target, in tooltip order, each with its title (the QuestTitle line) and its
+-- objectives, after each has caught up with the quest log: { { questID, title, ready, objectives }, ... }.
+local function QuestList(lines)
+  local types = Enum.TooltipDataLineType;
+  if not (types and types.QuestObjective) or #lines < 2 then return nil end
+  local quests, byTitle = {}, {};
+  for _, entry in ipairs(OwnObjectiveLines(lines, types)) do
+    local objective = ReadObjective(entry.line, entry.title);
+    if objective then
+      FollowQuestLog(objective);
+      local group = entry.title or quests;
+      local quest = byTitle[group];
+      if not quest then
+        local title = entry.title and Accessible(entry.title.leftText);
+        quest = { questID = objective.questID, title = type(title) == "string" and title or nil, objectives = {} };
+        byTitle[group] = quest;
+        quests[#quests + 1] = quest;
+      end
+      quest.objectives[#quest.objectives + 1] = objective;
+    end
+  end
+  for _, quest in ipairs(quests) do
+    LogObjectives(quest);
+    quest.ready = ns.QuestReady(quest);
+  end
+  return quests[1] and quests or nil;
+end
+
+-- A short text of the quests for the target's signature, so a changed count redraws the HUD.
+local function QuestSignature(quests)
+  local parts = {};
+  for _, quest in ipairs(quests or {}) do
+    parts[#parts + 1] = tostring(quest.questID) .. tostring(quest.ready);
+    for _, objective in ipairs(quest.objectives) do parts[#parts + 1] = objective.text; end
+  end
+  return table.concat(parts, ";");
 end
 
 -- An NPC's title ("Innkeeper"), the way Plater reads it: the second line of the unit's tooltip by GUID
@@ -447,8 +525,7 @@ function ns.ResolveTarget(icon, guid, lastInRangeTarget)
       requirementText, hintText = nil, nil;
     end
   end
-  local objective = tooltipLines and QuestObjective(tooltipLines);
-  if objective then FollowQuestLog(objective); end
+  local quests = tooltipLines and QuestList(tooltipLines);
   local title = NpcTitle(guid, object);
   -- The bobber shows the Fishing hook in place of the generic Interact cog the game gives it. A locked object
   -- shows the closed padlock (ns.CLOSED_LOCK): one with a "Locked" line in place of the cog, and one with the
@@ -459,11 +536,11 @@ function ns.ResolveTarget(icon, guid, lastInRangeTarget)
     iconFromFileID = fromFileID, resolvedKey = resolvedKey, iconKey = key, overrideCursor = override,
     iconCursor = iconCursor,
     outOfRange = outOfRange, range = range, inRangeTarget = lastInRangeTarget,
-    requirementText = requirementText, hintText = hintText, plateStatus = plateStatus, objective = objective,
+    requirementText = requirementText, hintText = hintText, plateStatus = plateStatus, quests = quests,
     tooltipLines = tooltipLines,
     titleText = title and "<" .. title .. ">", skillUp = skillUp, skillInfo = skillInfo,
     signature = key .. "|" .. tostring(outOfRange) .. "|" .. tostring(requirementText)
       .. "|" .. tostring(hintText) .. "|" .. (plateStatus and plateStatus.text or "") .. "|" .. tostring(skillUp)
-      .. "|" .. (objective and objective.text .. tostring(objective.r) or "") .. "|" .. tostring(title),
+      .. "|" .. QuestSignature(quests) .. "|" .. tostring(title),
     action = key:lower():gsub("unable", "") };
 end

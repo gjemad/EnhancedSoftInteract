@@ -31,6 +31,7 @@ ns.ShowNextEditModeSample = ShowNextEditModeSample; --for the test tools
 local function ShowEditModeSample()
   frame.inEditMode = true;
   ShowNextEditModeSample();
+  if ns.UpdateSoftInteractKey then ns.UpdateSoftInteractKey(); end
 end
 
 -- Back to the real soft target, or fade out when there is none.

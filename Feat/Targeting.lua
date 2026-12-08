@@ -2,7 +2,7 @@ local _, ns = ...;
 
 -- How far and where the game looks for soft interact targets: SoftTargetInteractRange and
 -- SoftTargetInteractArc (0 straight ahead, 1 in a cone ahead, 2 the half circle in front). This file owns
--- both CVars, SoftTargetEnemy while Feat\PickPocket.lua needs it, and outlineModeShowLootEffectWhenDisabled
+-- both CVars, SoftTargetEnemy and SoftTargetForce while Feat\PickPocket.lua needs them, and outlineModeShowLootEffectWhenDisabled
 -- (WoW: Forever only), which turns on the game's loot effect for quest items you can loot.
 --
 -- While the addon is enabled, it holds them at Interaction Range, Interaction Arc and Show Quest Item
@@ -47,6 +47,9 @@ local CVARS = {
   -- Soft enemy targeting on keyboard too, while Pick Pocket with Interact Key is active (Feat\PickPocket.lua).
   { cvar = "SoftTargetEnemy", owner = function() return false end,
     want = function() return ns.PickPocketSoftEnemy and ns.PickPocketSoftEnemy() end },
+  -- Off for a moment around each Pick Pocket press, so the soft enemy doesn't become the target.
+  { cvar = "SoftTargetForce", owner = function() return false end,
+    want = function() return ns.PickPocketTargetForce and ns.PickPocketTargetForce() end },
 };
 
 local original = {}; --CVar -> the player's value from before the addon changed it

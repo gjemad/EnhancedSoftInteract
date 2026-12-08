@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.7.3-alpha (2026-12-08)
+
+### Features
+
+- Added a quest tracker to the HUD. It lists your quest's objectives below the HUD, or above it with Objective Position. Each objective gets a check when you finish it, and the tracker shows "Ready to turn in" when the quest is done. Hide Completed Objectives removes finished objectives from the list.
+- Added Soft Interact Key: pick a key, such as Space, that also interacts while the HUD shows a target you can use, and does what it's bound to the rest of the time. Mode sets whether it also talks to NPCs, and each skill has its own Use Soft Interact Key option.
+- Added Sap Picked Targets: the interact key casts Sap on an enemy whose pockets you already picked.
+
+### Improvements
+
+- The HUD shows a spacebar symbol and arrows for those keys instead of their names.
+- Pick Pocket no longer makes the NPC your target.
+
+### Changes
+
+- The quest tracker replaces Objective Style and its Count, Progress Bar and Header looks.
+
+### Bug fixes
+
+- Fixed an issue where the HUD could show a finished quest objective instead of the ones you still need.
+
 ## 0.7.2-alpha (2026-12-07)
 
 ### Improvements

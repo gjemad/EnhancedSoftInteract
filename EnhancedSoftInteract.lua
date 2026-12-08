@@ -22,7 +22,7 @@ local DEFAULTS = {
   -- Target icons are on by default only on Forever.
   enabled = true, showNpcIcons = forever, showObjectIcons = forever, showObjectNames = true,
   showQuestLootEffect = false, lootEffectOre = true, lootEffectHerbs = true,
-  readTargetTooltip = true, showQuestObjectives = true, questObjectives = "header", showNpcTitles = false, showPreview = true,
+  readTargetTooltip = true, showQuestObjectives = true, objectivePosition = "below", hideCompletedObjectives = true, showNpcTitles = false, showPreview = true,
   forceInteractKey = true, forceInteractIcons = true,
   language = "auto", showIcon = true, elvShowIcon = false, swapIconAndKey = false, showKey = true, hudSize = "normal",
   castBarEnabled = true, castBarTimer = true, castBarHideGame = true, castBarClicked = true, castBarExtend = false, hudStyle = "levelup",
@@ -31,7 +31,10 @@ local DEFAULTS = {
   -- The game's own defaults are 10 yards, straight ahead.
   interactRange = 20, interactArc = 1,
   skillHerbalism = true, skillMining = true, skillSkinning = true, skillUpHideMaxed = true, skillFishing = true, castBarHerbalism = true, castBarMining = true,
-  castBarSkinning = true, castBarFishing = true, bobberSpotlight = false, bobberRipples = false, fishingCast = true, pickPocket = true,
+  castBarSkinning = true, castBarFishing = true, bobberSpotlight = false, bobberRipples = false, fishingCast = true, pickPocket = true, sapPicked = true,
+  -- softInteractKeys (up to two keys) has no default; Feat\SettingsDefinitions.lua creates it.
+  softInteractMode = "objects", softKeyHerbalism = true, softKeyMining = true, softKeySkinning = true, softKeyFishing = true,
+  softKeyPickPocket = true,
 };
 -- Each settings slider's {min, max, step}.
 local SLIDER_RANGES = {
@@ -182,6 +185,7 @@ local function OnSoftInteractChanged(oldTarget, newTarget, fromRangeCheck)
   if ns.UpdateObjectName then ns.UpdateObjectName(); end
   if ns.UpdateLootEffect then ns.UpdateLootEffect(); end
   if ns.UpdateBobberSpotlight then ns.UpdateBobberSpotlight(); end
+  if ns.UpdateSoftInteractKey then ns.UpdateSoftInteractKey(); end
   -- Selected debug sources retain clears/repeats while open; unchanged range polls stay silent.
   if ns.DebugSoftTarget and (not fromRangeCheck or changed) then
     ns.DebugSoftTarget(oldTarget, newTarget, target, EnhancedSoftInteractDB.enabled and "active" or "disabled", fromRangeCheck);

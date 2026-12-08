@@ -65,12 +65,18 @@ function ns.SetupInteraction(hud)
   frame.pressIn = ns.CreateAnimationGroup(frame, {
     { "Scale", cap.icon, 1, PRESS_DOWN, smoothing = "OUT", scale = 1, name = "icon" },
     { "Scale", cap.text, 1, PRESS_DOWN, smoothing = "OUT", scale = 1, name = "text" },
+    { "Scale", cap.symbol, 1, PRESS_DOWN, smoothing = "OUT", scale = 1, name = "symbol" },
+    { "Scale", cap.symbolShadow, 1, PRESS_DOWN, smoothing = "OUT", scale = 1, name = "symbolShadow" },
     { "Scale", cap.icon, 2, KEY_HOLD_TIME, scale = 1 },
     { "Scale", cap.text, 2, KEY_HOLD_TIME, scale = 1 },
+    { "Scale", cap.symbol, 2, KEY_HOLD_TIME, scale = 1 },
+    { "Scale", cap.symbolShadow, 2, KEY_HOLD_TIME, scale = 1 },
   });
   frame.pressOut = ns.CreateAnimationGroup(frame, {
     { "Scale", cap.icon, 1, PRESS_UP, smoothing = "IN_OUT", scale = 1, name = "icon" },
     { "Scale", cap.text, 1, PRESS_UP, smoothing = "IN_OUT", scale = 1, name = "text" },
+    { "Scale", cap.symbol, 1, PRESS_UP, smoothing = "IN_OUT", scale = 1, name = "symbol" },
+    { "Scale", cap.symbolShadow, 1, PRESS_UP, smoothing = "IN_OUT", scale = 1, name = "symbolShadow" },
   });
   frame.ripple = ns.CreateAnimationGroup(frame, {
     { "Scale", cap.ring, 1, RIPPLE_TIME, smoothing = "OUT", scale = RIPPLE_GROW },
@@ -108,9 +114,9 @@ function ns.SetupInteraction(hud)
   frame.ripple:SetScript("OnFinished", ClearKeyRipple);
   frame.ripple:SetScript("OnStop", ClearKeyRipple);
 
-  -- Both groups animate the icon and the text by the same scale.
+  -- Both groups animate the icon, the text and the key symbol by the same scale.
   local function SetPressScale(group, from, to)
-    for _, name in ipairs({ "icon", "text" }) do
+    for _, name in ipairs({ "icon", "text", "symbol", "symbolShadow" }) do
       group[name]:SetScaleFrom(from, from);
       group[name]:SetScaleTo(to, to);
     end

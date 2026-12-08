@@ -85,7 +85,12 @@ local function SetBinding(on)
   boundKeys = signature;
 end
 
-local function Refresh() SetBinding(Active()) end
+ns.FishingCastActive = Active; --Feat\SoftInteractKey.lua follows it too
+
+local function Refresh()
+  SetBinding(Active());
+  if ns.UpdateSoftInteractKey then ns.UpdateSoftInteractKey(); end
+end
 
 local watcher = CreateFrame("Frame");
 for _, event in ipairs({ "PLAYER_SOFT_INTERACT_CHANGED", "PLAYER_SOFT_ENEMY_CHANGED", "PLAYER_EQUIPMENT_CHANGED",

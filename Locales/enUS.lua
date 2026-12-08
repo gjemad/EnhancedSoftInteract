@@ -26,6 +26,7 @@ local _, ns = ...;
 ns.AddLanguage("enUS", "English", nil, {
   ----  HUD  ----
   HUD_MOVE_CLOSER = "Move closer",
+  HUD_READY_TO_TURN_IN = "Ready to turn in", --under a quest's title once all its objectives are done
   HUD_IN_COMBAT = "In combat",
   HUD_UNUSABLE = "Unusable",
   HUD_ALREADY_PICKED = "Already pickpocketed",
@@ -50,6 +51,12 @@ ns.AddLanguage("enUS", "English", nil, {
   OPTION_AUTO_LOOT_CONFLICT_TEXT = 'Auto Loot Key conflict: %s is already bound to "%s".', --the key, the action
   OPTION_AUTO_LOOT_CONFLICT_DESC = "Your Auto Loot Key is %s and your Interact Key is %s.", --the modifier, the key
   OPTION_AUTO_LOOT_CONFLICT_CLEAR_DESC = 'Clear removes "%s" from %s.', --the action, the key
+  OPTION_SOFT_INTERACT_KEY = "Soft Interact Key",
+  OPTION_SOFT_INTERACT_KEY_DESC = "Picks keys that also interact while the HUD shows a target you can use. Their keybinds stay as they are, and they don't take a keybind slot. The rest of the time, a key does what it's bound to, such as Jump.\n\nWhile you move or are in combat, the key always does what it's bound to. Click a slot, then press a key. Right-click clears it.",
+  OPTION_SOFT_INTERACT_MODE = "Mode",
+  OPTION_SOFT_INTERACT_MODE_DESC = "Sets which targets your Soft Interact Key interacts with.\n\nObjects and Corpses leaves NPCs alone, so the key only opens, gathers, loots and skins. Pick Pocket still works.\n\nAll Targets also talks to NPCs.",
+  VALUE_SOFT_INTERACT_OBJECTS = "Objects and Corpses",
+  VALUE_SOFT_INTERACT_ALL = "All Targets",
   OPTION_INTERACT_SOUND_DESC = "Plays a sound when you can interact with a target, and when you no longer can.",
   OPTION_ALWAYS_INTERACT_ICONS = "Always Show All Interact Key Icons",
   OPTION_ALWAYS_INTERACT_ICONS_DESC = "Keeps the game's Interact Key Icons on Show All, so the HUD can show the right icon for every target.",
@@ -143,6 +150,8 @@ ns.AddLanguage("enUS", "English", nil, {
   OPTION_SKILL_SKINNING_DESC = "Shows the HUD on corpses you can skin.",
   OPTION_SKILL_CAST_BAR = "Show Cast Bar",
   OPTION_SKILL_CAST_BAR_DESC = "Shows the cast bar in the HUD while you use this skill.",
+  OPTION_SKILL_SOFT_KEY = "Use Soft Interact Key",
+  OPTION_SKILL_SOFT_KEY_DESC = "Lets your Soft Interact Key use this skill.",
   OPTION_SKILL_FISHING = "Fishing",
   OPTION_SKILL_FISHING_DESC = "Shows the HUD on fishing pools and your bobber, with a note when your Fishing skill is too low for the zone or fish may get away.",
   OPTION_BOBBER_SPOTLIGHT = "Spotlight Bobber",
@@ -150,9 +159,11 @@ ns.AddLanguage("enUS", "English", nil, {
   OPTION_BOBBER_RIPPLES = "Bobber Ripples",
   OPTION_BOBBER_RIPPLES_DESC = "Sends a faint ring of light out from your fishing bobber every few seconds.",
   OPTION_FISHING_CAST = "Double-Tap to Fish",
-  OPTION_FISHING_CAST_DESC = "With a fishing pole equipped and nothing to interact with, tapping your interact key twice casts Fishing.",
+  OPTION_FISHING_CAST_DESC = "With a fishing pole equipped and nothing to interact with, tapping your interact key or Soft Interact Key twice casts Fishing.",
   OPTION_PICK_POCKET = "Pick Pocket",
   OPTION_PICK_POCKET_DESC = "While you're stealthed, the HUD shows the humanoid in front of you, and your interact key picks its pocket. Turns on soft targeting for enemies while you're stealthed and out of combat.",
+  OPTION_SAP_PICKED = "Sap Picked Targets",
+  OPTION_SAP_PICKED_DESC = "Casts Sap on enemies whose pockets you already picked.",
   OPTION_SKILL_HIDE_MAXED = "Hide Skill-Up Icon at Max Skill",
   OPTION_SKILL_HIDE_MAXED_DESC = "Hides the skill-up icon while your skill is at its current maximum.",
 
@@ -161,12 +172,13 @@ ns.AddLanguage("enUS", "English", nil, {
   OPTION_READ_TARGET_TOOLTIP = "Read Target Tooltip",
   OPTION_READ_TARGET_TOOLTIP_DESC = "Reads the game's target tooltip once for each new target, so the HUD can show your quest objectives and why something can't be used, such as \"Locked\". If your own target tooltip is off, the addon turns it on for that one read.\n\nTurned off, the HUD shows no quest objectives and no reasons from the tooltip.",
   OPTION_SHOW_QUEST_OBJECTIVES = "Show Quest Objectives",
-  OPTION_SHOW_QUEST_OBJECTIVES_DESC = "Shows your progress on a quest objective for the target.",
-  OPTION_QUEST_OBJECTIVES = "Objective Style",
-  OPTION_QUEST_OBJECTIVES_DESC = "Sets where the HUD shows your progress on a quest objective.",
-  VALUE_QUEST_OBJECTIVES_COUNT = "Count",
-  VALUE_QUEST_OBJECTIVES_BAR = "Progress Bar",
-  VALUE_QUEST_OBJECTIVES_HEADER = "Header",
+  OPTION_SHOW_QUEST_OBJECTIVES_DESC = "Shows your quests for the target and your progress on their objectives.",
+  OPTION_OBJECTIVE_POSITION = "Objective Position",
+  OPTION_OBJECTIVE_POSITION_DESC = "Sets whether your quest objectives show below or above the HUD.",
+  VALUE_OBJECTIVES_BELOW = "Below",
+  VALUE_OBJECTIVES_ABOVE = "Above",
+  OPTION_HIDE_COMPLETED_OBJECTIVES = "Hide Completed Objectives",
+  OPTION_HIDE_COMPLETED_OBJECTIVES_DESC = "Hides an objective once it's done, after its check mark shows.",
   OPTION_TARGET_ICONS = "Show Target Icons",
   OPTION_TARGET_ICONS_DESC = "Shows the game's interaction icon above your soft target.",
   OPTION_TARGET_ICONS_NPC = "NPCs",
@@ -220,8 +232,9 @@ ns.AddLanguage("enUS", "English", nil, {
   PREVIEW_SECRET = "Secret name",
   PREVIEW_SECRET_DESC = "Shows a target whose name the game keeps secret from addons.",
   PREVIEW_OBJECTIVE = "Objective",
-  PREVIEW_OBJECTIVE_DESC = "Shows the target as part of a quest objective.",
-  -- The preview's sample quest objective, as the game's tooltip writes one.
+  PREVIEW_OBJECTIVE_DESC = "Shows the target as part of a quest.",
+  -- The preview's sample quest and its objective, as the game's tooltip writes them.
+  PREVIEW_QUEST_TITLE = "Supply Run",
   PREVIEW_OBJECTIVE_TEXT = "Supplies found: %d/%d", --how many found, how many needed
 
   ----  About page  ----

@@ -20,6 +20,8 @@ local function Hide(data)
   data.divider:Hide();
   for _, label in ipairs(data.labels) do label:Hide(); end
   for _, glow in ipairs(data.glows) do glow:Hide(); end
+  data.symbol:Hide();
+  data.symbolShadow:Hide();
 end
 
 local function Create(cap)
@@ -34,6 +36,10 @@ local function Create(cap)
   data.holder:SetFrameLevel(level + 2);
   data.divider = data.holder:CreateTexture(nil, "OVERLAY", nil, -1);
   data.divider:SetTexture(WHITE);
+  -- The key's symbol (cap.keySymbol, HUD\KeyCap.lua) in place of the base key's label.
+  data.symbolShadow = data.holder:CreateTexture(nil, "OVERLAY", nil, 0);
+  data.symbolShadow:SetVertexColor(0, 0, 0, 1);
+  data.symbol = data.holder:CreateTexture(nil, "OVERLAY", nil, 1);
   for i = 1, 4 do
     local glow = data.glowHolder:CreateTexture(nil, "ARTWORK");
     glow:SetTexture(WHITE);
@@ -173,18 +179,29 @@ function ModifierKey.Layout(frame, db)
   local padding = math.min(2 * size.inputScale, width * 0.12, height * 0.12);
   local left, right = -width * 0.5 + padding, width * 0.5 - padding;
   local slots, fields = {}, {};
+  -- The base key as a symbol, standing in parts as SYMBOL.
+  local symbol = not data.fallback and cap.keySymbol or nil;
+  local SYMBOL = {};
+  local function PartWidth(part, fontSize)
+    if part == SYMBOL then return (ns.SymbolSize(symbol, fontSize)) end
+    return Width(part, path, fontSize);
+  end
   local function Add(text, fontSize, x, y, modifier)
-    slots[#slots + 1] = { text = text, size = fontSize, x = x, y = y, modifier = modifier };
+    slots[#slots + 1] = { text = text ~= SYMBOL and text or nil, symbol = text == SYMBOL, size = fontSize,
+      x = x, y = y, modifier = modifier };
   end
   local function Group(parts, fontSize, y, prefixCount, neutralHyphen)
-    local total = 0;
-    for _, part in ipairs(parts) do total = total + Width(part, path, fontSize); end
-    local nudge = style.flatKey and 0 or fontSize * (0.06 - ns.InkOffset(table.concat(parts), path));
+    local total, letters = 0, {};
+    for _, part in ipairs(parts) do
+      total = total + PartWidth(part, fontSize);
+      if part ~= SYMBOL then letters[#letters + 1] = part; end
+    end
+    local nudge = (style.flatKey or symbol) and 0 or fontSize * (0.06 - ns.InkOffset(table.concat(letters), path));
     local x, modifierIndex = -total * 0.5 + nudge, 0;
     for _, part in ipairs(parts) do
-      local advance = Width(part, path, fontSize);
+      local advance = PartWidth(part, fontSize);
       local modifier;
-      if part ~= "-" and modifierIndex < prefixCount then
+      if part ~= "-" and part ~= SYMBOL and modifierIndex < prefixCount then
         modifierIndex = modifierIndex + 1;
         modifier = modifierIndex;
       end
@@ -202,9 +219,15 @@ function ModifierKey.Layout(frame, db)
     local lowerBottom, lowerTop = bottom + padding + offset, split - 0.75 * ratio + offset;
     fields.main = { left, mainBottom, right, mainTop };
     fields.lower = { left, lowerBottom, right, lowerTop };
-    local mainSize = Fit(data.base, path, math.min(maximum, 13.5 * ratio), right - left, mainTop - mainBottom, shadow);
-    local nudge = style.flatKey and 0 or mainSize * (0.06 - ns.InkOffset(data.base, path));
-    Add(data.base, mainSize, nudge, (mainBottom + mainTop) * 0.5 - mainSize * 0.04);
+    if symbol then
+      local symbolWidth, symbolHeight = ns.SymbolSize(symbol, 1);
+      local mainSize = math.min(maximum, 13.5 * ratio, (right - left - shadow) / symbolWidth, (mainTop - mainBottom - shadow) / symbolHeight);
+      Add(SYMBOL, mainSize, 0, (mainBottom + mainTop) * 0.5);
+    else
+      local mainSize = Fit(data.base, path, math.min(maximum, 13.5 * ratio), right - left, mainTop - mainBottom, shadow);
+      local nudge = style.flatKey and 0 or mainSize * (0.06 - ns.InkOffset(data.base, path));
+      Add(data.base, mainSize, nudge, (mainBottom + mainTop) * 0.5 - mainSize * 0.04);
+    end
     local lowerText = table.concat(data.tokens, "-");
     local lowerMaximum = style.flatKey and math.min(maximum * 0.7, 9.5 * ratio) or 9.5 * ratio;
     local lowerSize = Fit(lowerText, path, lowerMaximum, right - left, lowerTop - lowerBottom, shadow);
@@ -218,9 +241,31 @@ function ModifierKey.Layout(frame, db)
     data.secondaryOffset = offset;
   else
     fields.inline = { left, bottom + padding, right, top - padding };
-    local fontSize = Fit(data.text, path, maximum, right - left, top - bottom - padding * 2, shadow);
+    local fontSize;
+    if symbol then
+      -- The prefix and the symbol share one size that fits both across and up and down.
+      local prefix = #data.modifiers == 1 and (data.tokens[1] .. "-") or "";
+      local symbolWidth, symbolHeight = ns.SymbolSize(symbol, 1);
+      local tall = math.max(HeightRatio(prefix, path), symbolHeight);
+      local function Fits(candidate)
+        return Width(prefix, path, candidate) + symbolWidth * candidate + shadow <= right - left
+          and tall * candidate + shadow <= top - bottom - padding * 2;
+      end
+      local low, high = 0.5, maximum;
+      if Fits(maximum) then low = maximum; end
+      for _ = 1, 16 do
+        if low == maximum then break end
+        local middle = (low + high) * 0.5;
+        if Fits(middle) then low = middle; else high = middle; end
+      end
+      fontSize = low;
+    else
+      fontSize = Fit(data.text, path, maximum, right - left, top - bottom - padding * 2, shadow);
+    end
     if #data.modifiers == 1 and not data.fallback then
-      Group({data.tokens[1], "-", data.base}, fontSize, -fontSize * 0.04, 1, false);
+      Group({data.tokens[1], "-", symbol and SYMBOL or data.base}, fontSize, -fontSize * 0.04, 1, false);
+    elseif symbol then
+      Add(SYMBOL, fontSize, 0, 0);
     else
       local nudge = style.flatKey and 0 or fontSize * (0.06 - ns.InkOffset(data.text, path));
       Add(data.text, fontSize, nudge, -fontSize * 0.04);
@@ -232,13 +277,27 @@ function ModifierKey.Layout(frame, db)
   data.layout = { width = width, height = height, pixel = pixel, path = path, slots = slots,
     divider = divider, flat = style.flatKey, classic = cap.classic, shadow = shadow, fields = fields,
     top = top, bottom = bottom };
+  data.symbol:Hide();
+  data.symbolShadow:Hide();
   for i, slot in ipairs(slots) do
     local label = Label(data, i);
     label:SetFont(path, slot.size, "");
     label:SetShadowOffset(shadow, -shadow);
-    label:SetText(slot.text);
+    label:SetText(slot.text or "");
     label:ClearAllPoints();
     label:SetPoint("CENTER", data.holder, "CENTER", slot.x, slot.y);
+    if slot.symbol then
+      local symbolWidth, symbolHeight = ns.SymbolSize(symbol, slot.size);
+      for _, texture in ipairs({ data.symbol, data.symbolShadow }) do
+        texture:SetTexture(symbol.texture);
+        texture:SetTexCoord(unpack(symbol.coords));
+        texture:SetSize(symbolWidth, symbolHeight);
+      end
+      data.symbol:ClearAllPoints();
+      data.symbol:SetPoint("CENTER", data.holder, "CENTER", slot.x, slot.y);
+      data.symbolShadow:ClearAllPoints();
+      data.symbolShadow:SetPoint("CENTER", data.symbol, "CENTER", shadow, -shadow);
+    end
   end
   for i = #slots + 1, #data.labels do data.labels[i]:Hide(); end
   -- Feather inward from an inset inside the visible face; no light or sharp outline is drawn outside.
@@ -302,7 +361,12 @@ function ModifierKey.Paint(frame)
     local level = slot.modifier and (data.levels[slot.modifier] or 0);
     local value = (level and (0.55 + 0.45 * level) or slot.neutral and 0.55 or 1) * shade;
     label:SetTextColor(value, value, value);
-    label:Show();
+    label:SetShown(not slot.symbol);
+    if slot.symbol then
+      data.symbol:SetVertexColor(value, value, value);
+      data.symbol:Show();
+      data.symbolShadow:SetShown(layout.shadow ~= 0);
+    end
   end
   data.divider:SetVertexColor(0.4 * shade, 0.4 * shade, 0.4 * shade, 0.65);
   data.divider:SetShown(layout.divider ~= nil);

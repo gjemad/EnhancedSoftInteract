@@ -40,6 +40,20 @@ function ns.SkillCastBarShown(cursor)
   return not option or EnhancedSoftInteractDB[option] ~= false;
 end
 
+-- Each skill's Use Soft Interact Key option, by cursor. Off, the Soft Interact Key keeps its own action on
+-- that skill's targets (Feat\SoftInteractKey.lua).
+local SOFT_KEY_OPTIONS = { gatherherbs = "softKeyHerbalism", mine = "softKeyMining", skin = "softKeySkinning",
+  fishing = "softKeyFishing" };
+
+-- Whether the Soft Interact Key acts on the HUD's target: its color key ("Cursor Mine") and GUID. A fishing
+-- pool and the bobber follow Fishing's option; targets of no skill always pass.
+function ns.SkillSoftKeyAllowed(colorKey, guid)
+  local cursor = colorKey and colorKey:lower():gsub("^cursor ", ""):gsub("^unable", "");
+  local option = cursor and SOFT_KEY_OPTIONS[cursor];
+  if not option and ns.IsFishingBobber(guid) then option = "softKeyFishing"; end
+  return not option or EnhancedSoftInteractDB[option] ~= false;
+end
+
 -- Whether a resolved soft target belongs to a skill whose option is off: a herb, an ore vein, a skinnable
 -- corpse, or a fishing pool or the bobber (Fishing).
 function ns.SkillHidesTarget(target)

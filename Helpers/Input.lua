@@ -21,7 +21,9 @@ end
 
 -- Also returns the key itself ("F", "SHIFT-F", "PAD3"), which KeyWatcher checks. The gamepad UI's
 -- interact button is the left face button, GAMEPAD_FACE_LEFT.
-local function GetInteractKeyText()
+-- useSoft (the real HUD) shows the Soft Interact Key instead while it acts on the target
+-- (Feat\SoftInteractKey.lua). A controller keeps its glyph.
+local function GetInteractKeyText(useSoft)
   local glyph = ns.GamepadInteractGlyph and ns.GamepadInteractGlyph();
   if glyph then return "|A:" .. glyph .. ":14:14|a", GAMEPAD_FACE_LEFT or "PAD3" end
   local keys = { GetBindingKey("INTERACTTARGET") };
@@ -29,6 +31,8 @@ local function GetInteractKeyText()
   for _, k in ipairs(keys) do
     if IsPadKey(k) == ns.gamepadActive then key = k; break end
   end
+  local soft = useSoft and not ns.gamepadActive and ns.SoftInteractLabelKey and ns.SoftInteractLabelKey();
+  if soft then key = soft; end
   if not key then return nil end
   local text = GetBindingText(key, 1); --same compact, localized labels as Blizzard action buttons
   if not text or text == "" then return nil end

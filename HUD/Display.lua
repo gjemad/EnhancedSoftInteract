@@ -37,13 +37,13 @@ function ns.SetupDisplay(hud)
     -- A live cast keeps animating through the fade-out, and a finished cast keeps its outcome.
     if frame == ns.frame then ns.RefreshInteractionCastBar();
     else ns.CastBar.Hide(frame); end
-    -- A running interact pulse or cast outcome finishes before the fade-out (looting clears the target at once),
-    -- and a Fishing channel whose bobber went gets a moment for its result. Each wait is checked again when it
+    -- A running interact pulse, cast outcome or quest tracker animation finishes before the fade-out (looting
+    -- clears the target at once), and a Fishing channel whose bobber went gets a moment for its result. Each wait is checked again when it
     -- ends, since the result can start an outcome during it.
     local token = frame.fadeToken;
     local function FadeOut()
       if token ~= frame.fadeToken or not frame:IsShown() or frame.fadingOut then return end
-      local wait = math.max(frame.pulseUntil - GetTime(), ns.CastBar.OutcomeRemaining(frame));
+      local wait = math.max(frame.pulseUntil - GetTime(), ns.CastBar.OutcomeRemaining(frame), hud.ObjectiveRemaining());
       if frame == ns.frame and ns.FishingResultWait then wait = math.max(wait, ns.FishingResultWait()); end
       if wait > 0 then C_Timer.After(wait, FadeOut); return end
       hud.rangeFade:Stop();
@@ -106,7 +106,7 @@ function ns.SetupDisplay(hud)
     frame.colorKey, frame.outOfRange = iconKey, outOfRange;
     frame.requirementText, frame.hintText, frame.skillUp = target.requirementText, target.hintText, target.skillUp;
     frame.plateStatus = target.plateStatus; --a status line the nameplate shows instead (Feat\ObjectNames.lua)
-    frame.objective, frame.titleText = target.objective, target.titleText;
+    frame.quests, frame.titleText = target.quests, target.titleText;
     hud.UpdateLayout(visible and not switched);
     hud.AnchorIcon();
     hud.SetTypeColor(visible); --blend while the frame is up, set at once when it fades in
@@ -217,7 +217,7 @@ function ns.SetupDisplay(hud)
     hud.SetName(name);
     -- Gathering samples get a skill-up icon, which a missing profession hides as on a real target.
     frame.sampleSkillUp = ns.SampleSkillUp(cursor);
-    frame.requirementText, frame.hintText, frame.objective, frame.titleText = requirementText, nil, nil, nil;
+    frame.requirementText, frame.hintText, frame.quests, frame.titleText = requirementText, nil, nil, nil;
     frame.plateStatus = nil;
     frame.skillUp = not requirementText and frame.sampleSkillUp or nil;
     frame.colorKey, frame.outOfRange = ShowSampleCursor(name, cursor), false;
@@ -229,10 +229,10 @@ function ns.SetupDisplay(hud)
   end
 
   -- The settings preview's checkboxes: shows the current sample out of range, with an unmet
-  -- requirement or a quest objective, using the same status transition, dimming and colors as a real target.
-  local function SetSampleState(cursor, outOfRange, requirementText, secretName, objective)
+  -- requirement or quests, using the same status transition, dimming and colors as a real target.
+  local function SetSampleState(cursor, outOfRange, requirementText, secretName, quests)
     if not frame.sampleName then return end
-    frame.sampleSecret, frame.objective = secretName, objective;
+    frame.sampleSecret, frame.quests = secretName, quests;
     local visible = frame:IsShown();
     local fromAlpha = hud.CurrentAlpha();
     frame.sampleCursor, frame.outOfRange, frame.requirementText = cursor, outOfRange, requirementText;

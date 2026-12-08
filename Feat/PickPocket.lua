@@ -14,6 +14,9 @@ local issecretvalue = ns.issecretvalue;
 -- had its pockets picked") with no loot. Either one marks the NPC as picked for the session, and the HUD
 -- then shows it as Already pickpocketed.
 local PICK_POCKET = 921;
+-- Sap's ranks, highest first. With Sap Picked Targets on, the key casts Sap on an NPC already picked, so
+-- the player can keep pressing it.
+local SAP_RANKS = { 11297, 2070, 6770 };
 -- Pick Pocket's bag (file 133644) with its border cropped and its dark background made clear, written by
 -- pick_pocket_icon.py in the renderer tools.
 local ICON = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\PickPocket]];
@@ -66,6 +69,16 @@ local function KnowsSpell()
   if C_SpellBook and C_SpellBook.IsSpellKnown then return Known(C_SpellBook.IsSpellKnown(PICK_POCKET)) end
   local IsPlayerSpell = _G.IsPlayerSpell;
   return IsPlayerSpell and IsPlayerSpell(PICK_POCKET) or false;
+end
+
+local function KnowsSap()
+  for _, id in ipairs(SAP_RANKS) do
+    local known;
+    if C_SpellBook and C_SpellBook.IsSpellKnown then known = Known(C_SpellBook.IsSpellKnown(id))
+    elseif _G.IsPlayerSpell then known = _G.IsPlayerSpell(id) end
+    if known then return true end
+  end
+  return false;
 end
 
 local function IsRogue() return UnitClassBase and UnitClassBase("player") == "ROGUE" end
@@ -174,6 +187,24 @@ button:SetAttribute("type", "spell");
 -- Key down only: registered for up as well, Forever cast on both, so one press picked twice and the second
 -- cast, on an NPC just picked, put the player in combat (captures 2026-11-26).
 button:RegisterForClicks("AnyDown");
+
+-- SoftTargetForce (Forever's default 1: "Auto-set target to match soft target") makes the soft enemy the
+-- target when a spell is cast on it (captures 2026-11-26: PLAYER_TARGET_CHANGED in the cast's frame).
+-- Feat\Targeting.lua holds it at 0, as Blizzard's gamepad mode does, from the press until FORCE_HOLD later,
+-- which covers the cast and its result.
+local FORCE_HOLD = 0.5;
+local forceHoldUntil = 0;
+function ns.PickPocketTargetForce()
+  return GetTime() < forceHoldUntil and 0 or nil;
+end
+button:SetScript("PreClick", function()
+  if InCombatLockdown() then return end
+  forceHoldUntil = GetTime() + FORCE_HOLD;
+  if ns.UpdateTargeting then ns.UpdateTargeting(); end
+  C_Timer.After(FORCE_HOLD + 0.05, function()
+    if ns.UpdateTargeting then ns.UpdateTargeting(); end
+  end);
+end);
 local bindingOwner = CreateFrame("Frame");
 local boundKeys;
 
@@ -191,13 +222,20 @@ local function SetBinding(on)
   ClearOverrideBindings(bindingOwner);
   boundKeys = nil;
   if not on then return end
-  local name = Known(C_Spell.GetSpellName(PICK_POCKET));
-  if not name then return end
-  button:SetAttribute("spell", name);
   for _, key in ipairs(keys) do
     if key ~= "" then SetOverrideBindingClick(bindingOwner, true, key, button:GetName(), "LeftButton"); end
   end
   boundKeys = signature;
+end
+
+-- The spell the button casts: Sap on a soft enemy already picked while Sap Picked Targets is on and the
+-- character knows it, else Pick Pocket. Set out of combat only, like the binding.
+local function SetSpell()
+  if InCombatLockdown() then return end
+  local key = EnemyKey();
+  local sap = key and picked[key] and EnhancedSoftInteractDB.sapPicked ~= false and KnowsSap();
+  local name = Known(C_Spell.GetSpellName(sap and SAP_RANKS[#SAP_RANKS] or PICK_POCKET));
+  if name and button:GetAttribute("spell") ~= name then button:SetAttribute("spell", name); end
 end
 
 -- True while the interact key should cast Pick Pocket: active, with a soft enemy, and either no soft
@@ -210,6 +248,7 @@ local function KeyCastsPickPocket()
   if ns.HasSoftInteract() and not pickWins then return false end
   return Known(UnitExists("softenemy")) == true;
 end
+ns.PickPocketKeyCasts = KeyCastsPickPocket; --Feat\SoftInteractKey.lua follows it too
 
 -- Plays the style's cast success or interruption effect on the HUD, with no start or end markers or timer,
 -- since Pick Pocket has no cast bar. The core waits for it to finish before it shows the next state.
@@ -245,7 +284,9 @@ local function Refresh()
     local soft = UnitGUID("softinteract");
     if ns.OnSoftInteractChanged then ns.OnSoftInteractChanged(soft, soft, true); end
   end
+  SetSpell();
   SetBinding(KeyCastsPickPocket()); --after the core has weighed the targets again (pickWins)
+  if ns.UpdateSoftInteractKey then ns.UpdateSoftInteractKey(); end
 end
 
 local function MarkPicked(guid)
@@ -334,4 +375,4 @@ function ns.UpdatePickPocket()
 end
 
 -- For the test tools.
-ns.pickPocketState = { picked = picked, button = button, owner = bindingOwner };
+ns.pickPocketState = { picked = picked, button = button, owner = bindingOwner, sapRanks = SAP_RANKS };

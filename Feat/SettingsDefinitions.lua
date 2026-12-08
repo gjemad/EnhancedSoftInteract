@@ -59,6 +59,7 @@ function ns.BuildSettings()
       if ns.UpdateLootEffect then ns.UpdateLootEffect(); end
       if ns.UpdateBobberSpotlight then ns.UpdateBobberSpotlight(); end
       if ns.UpdateFishingCast then ns.UpdateFishingCast(); end
+      if ns.UpdateSoftInteractKey then ns.UpdateSoftInteractKey(); end
       ns.RefreshSettings();
     end,
   };
@@ -87,6 +88,27 @@ function ns.BuildSettings()
       set = function(_, value) interactSound.Set(value); end });
   end
   Kept("forceInteractIcons");
+  -- The Soft Interact Key's keys live in the saved settings, not the game's bindings (Feat\SoftInteractKey.lua).
+  local function SoftKeys() return db.softInteractKeys or {} end
+  ns.HasSoftInteractKey = function() return (SoftKeys()[1] or SoftKeys()[2]) ~= nil end
+  local function NoSoftKey() return not (SoftKeys()[1] or SoftKeys()[2]) end
+  Add({ kind = kind.Keybind, name = L.OPTION_SOFT_INTERACT_KEY, indent = 1,
+    desc = L.OPTION_SOFT_INTERACT_KEY_DESC,
+    get = function() local keys = SoftKeys(); return keys[1], keys[2] end,
+    set = function(slot, key)
+      local keys = { SoftKeys()[1], SoftKeys()[2] };
+      for i = 1, 2 do if keys[i] == key then keys[i] = nil; end end
+      keys[slot] = key;
+      db.softInteractKeys = keys;
+      ns.UpdateSoftInteractKey();
+    end });
+  Add({ kind = kind.Dropdown, name = L.OPTION_SOFT_INTERACT_MODE, default = DEFAULTS.softInteractMode, indent = 2,
+    desc = L.OPTION_SOFT_INTERACT_MODE_DESC, disabled = NoSoftKey,
+    values = function() return {
+      { text = L.VALUE_SOFT_INTERACT_OBJECTS, value = "objects" }, { text = L.VALUE_SOFT_INTERACT_ALL, value = "all" },
+    } end,
+    get = function() return db.softInteractMode end,
+    set = function(_, value) db.softInteractMode = value; ns.UpdateSoftInteractKey(); end });
 
   Section(L.SECTION_APPEARANCE);
   Add({ kind = kind.Dropdown, name = L.OPTION_STYLE, default = DEFAULTS.hudStyle,
@@ -283,15 +305,24 @@ function ns.BuildSettings()
         ns.RefreshSettings();
       end });
   end
+  -- A skill's Use Soft Interact Key row, disabled while the skill is off or no Soft Interact Key is set.
+  local function SkillSoftKey(key, skillKey, NoSkill)
+    Checkbox(L.OPTION_SKILL_SOFT_KEY, key, { desc = L.OPTION_SKILL_SOFT_KEY_DESC, indent = 1, hidden = NoSkill,
+      disabled = function() return not (db[skillKey] ~= false and ns.HasSoftInteractKey()) end,
+      onChange = function() ns.UpdateSoftInteractKey(); end });
+  end
   Checkbox(L.OPTION_SKILL_HERBALISM, "skillHerbalism", { desc = L.OPTION_SKILL_HERBALISM_DESC,
     hidden = NoHerbalism, onChange = SkillChanged });
   SkillCastBar("castBarHerbalism", "skillHerbalism", NoHerbalism);
+  SkillSoftKey("softKeyHerbalism", "skillHerbalism", NoHerbalism);
   Checkbox(L.OPTION_SKILL_MINING, "skillMining", { desc = L.OPTION_SKILL_MINING_DESC,
     hidden = NoMining, onChange = SkillChanged });
   SkillCastBar("castBarMining", "skillMining", NoMining);
+  SkillSoftKey("softKeyMining", "skillMining", NoMining);
   Checkbox(L.OPTION_SKILL_SKINNING, "skillSkinning", { desc = L.OPTION_SKILL_SKINNING_DESC,
     hidden = NoSkinning, onChange = SkillChanged });
   SkillCastBar("castBarSkinning", "skillSkinning", NoSkinning);
+  SkillSoftKey("softKeySkinning", "skillSkinning", NoSkinning);
   local function FishingDisplaysChanged()
     ns.UpdateBlizzardDisplays(); --the bobber's plate (Feat\HideBlizzard.lua)
     if ns.UpdateObjectName then ns.UpdateObjectName(); end
@@ -305,6 +336,7 @@ function ns.BuildSettings()
       ns.RefreshSettings();
     end });
   SkillCastBar("castBarFishing", "skillFishing", NoFishing);
+  SkillSoftKey("softKeyFishing", "skillFishing", NoFishing);
   Checkbox(L.OPTION_BOBBER_SPOTLIGHT, "bobberSpotlight", { desc = L.OPTION_BOBBER_SPOTLIGHT_DESC, indent = 1,
     hidden = function() return NoFishing() or not ns.BobberSpotlightSupported end,
     disabled = function() return not db.skillFishing end, onChange = FishingDisplaysChanged });
@@ -316,6 +348,10 @@ function ns.BuildSettings()
     disabled = function() return not db.skillFishing end, onChange = function() ns.UpdateFishingCast(); end });
   Checkbox(L.OPTION_PICK_POCKET, "pickPocket", { desc = L.OPTION_PICK_POCKET_DESC,
     hidden = NoPickPocket, onChange = function() if ns.UpdatePickPocket then ns.UpdatePickPocket(); end end });
+  Checkbox(L.OPTION_SAP_PICKED, "sapPicked", { desc = L.OPTION_SAP_PICKED_DESC, indent = 1, hidden = NoPickPocket,
+    disabled = function() return not db.pickPocket end,
+    onChange = function() if ns.UpdatePickPocket then ns.UpdatePickPocket(); end end });
+  SkillSoftKey("softKeyPickPocket", "pickPocket", NoPickPocket);
   -- The target is resolved again so its skill-up level follows at once.
   Checkbox(L.OPTION_SKILL_HIDE_MAXED, "skillUpHideMaxed", { desc = L.OPTION_SKILL_HIDE_MAXED_DESC,
     hidden = function() return NoHerbalism() and NoMining() and NoSkinning() end,
@@ -337,19 +373,19 @@ function ns.BuildSettings()
   Checkbox(L.OPTION_SHOW_QUEST_OBJECTIVES, "showQuestObjectives", { desc = L.OPTION_SHOW_QUEST_OBJECTIVES_DESC,
     indent = 1, hidden = NoObjectives, disabled = function() return not ns.TargetTooltipRead(db) end,
     onChange = function() UpdateLayout(); ns.RefreshSettings(); end });
-  Add({ kind = kind.Dropdown, name = L.OPTION_QUEST_OBJECTIVES, default = DEFAULTS.questObjectives,
-    desc = L.OPTION_QUEST_OBJECTIVES_DESC, indent = 2, hidden = NoObjectives,
-    disabled = function() return not ns.QuestObjectivesShown(db) end,
+  local function NoTracker() return not ns.QuestObjectivesShown(db) end
+  Add({ kind = kind.Dropdown, name = L.OPTION_OBJECTIVE_POSITION, default = DEFAULTS.objectivePosition,
+    desc = L.OPTION_OBJECTIVE_POSITION_DESC, indent = 2, hidden = NoObjectives, disabled = NoTracker,
     values = function() return {
-      {text = L.VALUE_QUEST_OBJECTIVES_COUNT, value = "count"},
-      {text = L.VALUE_QUEST_OBJECTIVES_BAR, value = "bar"},
-      {text = L.VALUE_QUEST_OBJECTIVES_HEADER, value = "header"},
+      {text = L.VALUE_OBJECTIVES_BELOW, value = "below"}, {text = L.VALUE_OBJECTIVES_ABOVE, value = "above"},
     } end,
-    get = function() return ns.QuestObjectiveMode(db) end,
+    get = function() return ns.ObjectivePosition(db) end,
     set = function(_, value)
-      db.questObjectives = value;
+      db.objectivePosition = value;
       UpdateLayout();
     end });
+  Checkbox(L.OPTION_HIDE_COMPLETED_OBJECTIVES, "hideCompletedObjectives", { desc = L.OPTION_HIDE_COMPLETED_OBJECTIVES_DESC,
+    indent = 2, hidden = NoObjectives, disabled = NoTracker, onChange = function() UpdateLayout(); end });
   local PlumberOwns = ns.PlumberOwnsTargetIcons;
   local function TargetIconsChanged()
     ns.UpdateBlizzardDisplays();
