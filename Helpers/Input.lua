@@ -31,12 +31,13 @@ local function GetInteractKeyText(useSoft)
   for _, k in ipairs(keys) do
     if IsPadKey(k) == ns.gamepadActive then key = k; break end
   end
-  local soft = useSoft and not ns.gamepadActive and ns.SoftInteractLabelKey and ns.SoftInteractLabelKey();
-  if soft then key = soft; end
+  local soft, idle;
+  if useSoft and not ns.gamepadActive and ns.SoftInteractLabelKey then soft, idle = ns.SoftInteractLabelKey(); end
+  if soft then key = soft; else idle = nil; end
   if not key then return nil end
   local text = GetBindingText(key, 1); --same compact, localized labels as Blizzard action buttons
   if not text or text == "" then return nil end
-  return ShortKeyText(key, text), key;
+  return ShortKeyText(key, text), key, idle; --idle: a soft key that wouldn't act now (Feat\SoftInteractKey.lua)
 end
 
 -- Whether a key chord is held: its key and every modifier in it ("SHIFT-F", "PADLTRIGGER-PAD1"). A chord

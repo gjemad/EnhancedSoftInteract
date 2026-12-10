@@ -135,9 +135,30 @@ function ns.SetupInteraction(hud)
     end);
   end
 
+  -- Says the Soft Interact Key can't interact in combat, in the game's UI error color and place.
+  local function ShowCombatError()
+    local text = ns.L.HUD_SOFT_KEY_COMBAT;
+    if not UIErrorsFrame then return end
+    if UIErrorsFrame.AddExternalErrorMessage then
+      UIErrorsFrame:AddExternalErrorMessage(text);
+    else
+      UIErrorsFrame:AddMessage(text, 1, 0.1, 0.1, 1);
+    end
+  end
+
   local function KeyDown()
     if cap.isDown then return end
     cap.isDown = true;
+    -- An idle soft key does its own action, such as Jump, so the cap doesn't press. In combat it shakes like
+    -- a blocked key (Elv's key stays still) and the game's combat error shows at the top of the screen.
+    if cap.softIdle then
+      cap.blockedPress = true;
+      if cap.softIdle == "combat" then
+        if not ns.styles.Get().flatKey then Shake(); end
+        ShowCombatError();
+      end
+      return;
+    end
     -- Elv's key square shares the panel's edges, so it presses as usual.
     cap.blockedPress = hud.KeyBlocked() and not ns.styles.Get().flatKey;
     if cap.blockedPress then

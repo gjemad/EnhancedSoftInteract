@@ -87,9 +87,19 @@ local function LayoutList()
   end
 end
 
-local function CreateList(parent)
-  list = CreateFrame("Frame", nil, parent, DropdownArt() and nil or "BackdropTemplate");
-  list:SetFrameStrata("FULLSCREEN_DIALOG");
+-- The list and its click catcher draw above the settings windows (DIALOG), which sit over the page, and keep
+-- a fixed strata, set again on each open. Both are children of UIParent: the game's settings container clips
+-- the page's children to its area, which would cut off a list opened from a window outside it. The page's
+-- and the window's OnHide close the list.
+local function KeepStrata(frame, strata)
+  if frame.SetFixedFrameStrata then frame:SetFixedFrameStrata(false); end
+  frame:SetFrameStrata(strata);
+  if frame.SetFixedFrameStrata then frame:SetFixedFrameStrata(true); end
+end
+
+local function CreateList()
+  list = CreateFrame("Frame", nil, UIParent, DropdownArt() and nil or "BackdropTemplate");
+  KeepStrata(list, "FULLSCREEN_DIALOG");
   list:SetClampedToScreen(true);
   list:EnableMouse(true);
   list:EnableMouseWheel(true);
@@ -113,8 +123,8 @@ local function CreateList(parent)
     list:SetBackdropBorderColor(0.6, 0.6, 0.6, 1);
   end
   -- A click anywhere outside the list closes it.
-  list.catcher = CreateFrame("Button", nil, parent);
-  list.catcher:SetFrameStrata("FULLSCREEN");
+  list.catcher = CreateFrame("Button", nil, UIParent);
+  KeepStrata(list.catcher, "FULLSCREEN");
   list.catcher:SetAllPoints(UIParent);
   list.catcher:SetScript("OnClick", CloseList);
   list.catcher:Hide();
@@ -181,6 +191,9 @@ local function OpenList(button)
   list:ClearAllPoints();
   list:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2);
   LayoutList();
+  KeepStrata(list.catcher, "FULLSCREEN");
+  KeepStrata(list, "FULLSCREEN_DIALOG");
+  list:Raise();
   list.catcher:Show();
   list:Show();
   UpdateDropdownArrow(button);
@@ -242,6 +255,6 @@ local function CreateDropdown(row, data)
   return button;
 end
 
--- CreateList(parent) builds the one shared list when the page is built, Create(row, data) a dropdown
+-- CreateList() builds the one shared list when the page is built, Create(row, data) a dropdown
 -- button, and Close() hides the list.
 ns.SettingsDropdown = { Create = CreateDropdown, CreateList = CreateList, Close = CloseList };

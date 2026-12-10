@@ -1,19 +1,24 @@
 local _, ns = ...;
 
 -- Calls step(t) every frame for duration seconds, with t going from 0 to 1. Playing again replaces the
--- running tween.
+-- running tween, also from inside step. driver.playing is true until the last step.
 local function CreateTween()
   local driver = CreateFrame("Frame");
+  local serial = 0;
   function driver:Play(duration, step)
     local elapsed = 0;
+    serial = serial + 1;
+    local mine = serial;
+    self.playing = true;
     self:SetScript("OnUpdate", function(_, dt)
       elapsed = elapsed + dt;
-      local t = math.min(1, elapsed / duration);
+      local t = duration > 0 and math.min(1, elapsed / duration) or 1;
+      if t == 1 then self.playing = false; self:SetScript("OnUpdate", nil); end
       step(t);
-      if t == 1 then self:SetScript("OnUpdate", nil); end
     end);
+    return mine;
   end
-  function driver:Stop() self:SetScript("OnUpdate", nil); end
+  function driver:Stop() self.playing = false; self:SetScript("OnUpdate", nil); end
   return driver;
 end
 

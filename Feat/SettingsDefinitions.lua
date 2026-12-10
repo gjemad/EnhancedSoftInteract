@@ -4,7 +4,22 @@ local media, DEFAULTS, SLIDER_RANGES = ns.media, ns.DEFAULTS, ns.SLIDER_RANGES;
 local SetIconSide, UpdateIcon, UpdateFont = ns.SetIconSide, ns.UpdateIcon, ns.UpdateFont;
 local UpdateKeyCap, UpdateLayout = ns.UpdateKeyCap, ns.UpdateLayout;
 local L = ns.L;
-ns.SettingType = { Checkbox = 1, Slider = 2, Dropdown = 3, Section = 4, Keybind = 5, Note = 6, Button = 7 };
+ns.SettingType = { Checkbox = 1, Slider = 2, Dropdown = 3, Section = 4, Keybind = 5, Note = 6, Button = 7, Page = 8, Empty = 9 };
+
+-- Turns the whole addon on or off (db.enabled). The settings have no row for it: loading turns it on, and a
+-- player turns the addon off in the AddOns list. For the test tools.
+function ns.SetAddonEnabled(value)
+  EnhancedSoftInteractDB.enabled = value;
+  ns.UpdateBlizzardDisplays();
+  ns.KeepSettings();
+  ns.UpdateTargeting();
+  if ns.UpdateObjectName then ns.UpdateObjectName(); end
+  if ns.UpdateLootEffect then ns.UpdateLootEffect(); end
+  if ns.UpdateBobberSpotlight then ns.UpdateBobberSpotlight(); end
+  if ns.UpdateFishingCast then ns.UpdateFishingCast(); end
+  if ns.UpdateSoftInteractKey then ns.UpdateSoftInteractKey(); end
+  ns.RefreshSettings();
+end
 
 -- Shared settings definitions for the Interface AddOns page. Edit Mode only owns HUD positioning.
 -- Tooltip text (desc): one short sentence, then a second paragraph only for details or limits.
@@ -14,11 +29,19 @@ function ns.BuildSettings()
   local settings = {};
   local function AddonOff() return not db.enabled end
 
+  -- Each settings page is a submenu under the About page (Feat\Settings.lua). Page(id, name) starts one; the
+  -- rows and headers after it carry its id in page.
+  local page;
+  local function Page(id, name)
+    page = id;
+    settings[#settings + 1] = { kind = kind.Page, name = name, page = id };
+  end
   -- hidden(), when given, hides the header (a section whose rows can all be hidden).
   local function Section(name, hidden)
-    settings[#settings + 1] = { kind = kind.Section, name = name, hidden = hidden };
+    settings[#settings + 1] = { kind = kind.Section, name = name, hidden = hidden, page = page };
   end
   local function Add(setting)
+    setting.page = page;
     local disabled, locked = setting.disabled, setting.locked;
     setting.disabled = function() return AddonOff() or (disabled and disabled()) or (locked and locked()) end;
     if locked then
@@ -45,55 +68,46 @@ function ns.BuildSettings()
   end
   local function KeyHidden() return not db.showKey end
 
-  -- Always enabled, because it enables the rest of the settings page, so it skips Add.
-  settings[#settings + 1] = {
-    kind = kind.Checkbox, name = L.OPTION_ENABLED, default = DEFAULTS.enabled,
-    desc = L.OPTION_ENABLED_DESC,
-    get = function() return db.enabled end,
-    set = function(_, value)
-      db.enabled = value;
-      ns.UpdateBlizzardDisplays();
-      ns.KeepSettings();
-      ns.UpdateTargeting();
-      if ns.UpdateObjectName then ns.UpdateObjectName(); end
-      if ns.UpdateLootEffect then ns.UpdateLootEffect(); end
-      if ns.UpdateBobberSpotlight then ns.UpdateBobberSpotlight(); end
-      if ns.UpdateFishingCast then ns.UpdateFishingCast(); end
-      if ns.UpdateSoftInteractKey then ns.UpdateSoftInteractKey(); end
-      ns.RefreshSettings();
-    end,
-  };
+  Page("general", L.SECTION_GENERAL);
 
-  -- Interact Key options under Enabled: the Always options from Feat\Persistence.lua, which keep the
-  -- game's settings at the values the HUD needs, the binding and the game's sound cue.
+  -- After Enabled, the Interact Key section has the binding, the Always options from Feat\Persistence.lua, which
+  -- keep the game's settings at the values the HUD needs, and the game's sound cue; the Soft Interact Key
+  -- section has that key and how it acts.
   local kept = {};
   for _, entry in ipairs(ns.keptSettings) do kept[entry.option] = entry; end
   local function Kept(key)
-    Checkbox(kept[key].checkbox, key, { desc = kept[key].desc, onChange = ns.KeepSettings, indent = 1 });
+    Checkbox(kept[key].checkbox, key, { desc = kept[key].desc, onChange = ns.KeepSettings });
   end
-  Kept("forceInteractKey");
-  Add({ kind = kind.Keybind, name = L.OPTION_INTERACT_KEY, indent = 1, action = "INTERACTTARGET",
+  Section(L.OPTION_INTERACT_KEY);
+  Add({ kind = kind.Keybind, name = L.OPTION_INTERACT_KEY, action = "INTERACTTARGET",
     desc = L.OPTION_INTERACT_KEY_DESC,
     get = function() return GetBindingKey("INTERACTTARGET") end,
     set = function(slot, key) ns.SetBindingSlot("INTERACTTARGET", slot, key); end });
-  Add({ kind = kind.Note, name = L.OPTION_AUTO_LOOT_CONFLICT, indent = 1,
+  Add({ kind = kind.Note, name = L.OPTION_AUTO_LOOT_CONFLICT,
     desc = function() return select(3, ns.AutoLootConflictText()) or "" end,
     hidden = function() return not ns.AutoLootConflictText() end,
     get = ns.AutoLootConflictText, clear = ns.ClearAutoLootConflict });
+  Kept("forceInteractKey");
+  Kept("forceInteractIcons");
   local interactSound = ns.gameInteractSound;
   if interactSound then
-    Add({ kind = kind.Checkbox, name = ENABLE_INTERACT_SOUND_OPTION or L.GAME_INTERACT_SOUND, default = interactSound.Default, indent = 1,
+    Add({ kind = kind.Checkbox, name = ENABLE_INTERACT_SOUND_OPTION or L.GAME_INTERACT_SOUND, default = interactSound.Default,
       desc = L.OPTION_INTERACT_SOUND_DESC,
       get = interactSound.Get,
       set = function(_, value) interactSound.Set(value); end });
   end
-  Kept("forceInteractIcons");
   -- The Soft Interact Key's keys live in the saved settings, not the game's bindings (Feat\SoftInteractKey.lua).
   local function SoftKeys() return db.softInteractKeys or {} end
   ns.HasSoftInteractKey = function() return (SoftKeys()[1] or SoftKeys()[2]) ~= nil end
   local function NoSoftKey() return not (SoftKeys()[1] or SoftKeys()[2]) end
-  Add({ kind = kind.Keybind, name = L.OPTION_SOFT_INTERACT_KEY, indent = 1,
-    desc = L.OPTION_SOFT_INTERACT_KEY_DESC,
+  Section(L.OPTION_SOFT_INTERACT_KEY);
+  Add({ kind = kind.Keybind, name = L.OPTION_SOFT_INTERACT_KEY,
+    -- The combat warning sits between the description and the slot help, with its prefix in red.
+    desc = function()
+      local text, help = L.OPTION_SOFT_INTERACT_KEY_DESC:match("^(.*)\n\n(.-)$"); --the warning goes before the last paragraph
+      return (text or L.OPTION_SOFT_INTERACT_KEY_DESC) .. "\n\n|cffff2020" .. L.OPTION_SOFT_INTERACT_KEY_WARNING .. "|r "
+        .. L.OPTION_SOFT_INTERACT_KEY_COMBAT .. (help and "\n\n" .. help or "");
+    end,
     get = function() local keys = SoftKeys(); return keys[1], keys[2] end,
     set = function(slot, key)
       local keys = { SoftKeys()[1], SoftKeys()[2] };
@@ -102,15 +116,22 @@ function ns.BuildSettings()
       db.softInteractKeys = keys;
       ns.UpdateSoftInteractKey();
     end });
-  Add({ kind = kind.Dropdown, name = L.OPTION_SOFT_INTERACT_MODE, default = DEFAULTS.softInteractMode, indent = 2,
-    desc = L.OPTION_SOFT_INTERACT_MODE_DESC, disabled = NoSoftKey,
-    values = function() return {
-      { text = L.VALUE_SOFT_INTERACT_OBJECTS, value = "objects" }, { text = L.VALUE_SOFT_INTERACT_ALL, value = "all" },
-    } end,
-    get = function() return db.softInteractMode end,
-    set = function(_, value) db.softInteractMode = value; ns.UpdateSoftInteractKey(); end });
+  -- With Allow Interaction While Moving, a soft key also bound to Jump interacts instead of jumping while moving
+  -- near a target; the note says so.
+  Add({ kind = kind.Note, name = L.OPTION_SOFT_KEY_JUMP,
+    desc = function() return select(2, ns.SoftKeyJumpText()) or "" end,
+    hidden = function() return not ns.SoftKeyJumpText() end,
+    get = function() return (ns.SoftKeyJumpText()) end });
+  Add({ kind = kind.Checkbox, name = L.OPTION_SOFT_INTERACT_NPCS, default = DEFAULTS.softInteractNpcs,
+    desc = L.OPTION_SOFT_INTERACT_NPCS_DESC, disabled = NoSoftKey,
+    get = function() return db.softInteractNpcs end,
+    set = function(_, value) db.softInteractNpcs = value; ns.UpdateSoftInteractKey(); end });
+  Add({ kind = kind.Checkbox, name = L.OPTION_SOFT_INTERACT_MOVING, default = DEFAULTS.softInteractWhileMoving,
+    desc = L.OPTION_SOFT_INTERACT_MOVING_DESC, disabled = NoSoftKey,
+    get = function() return db.softInteractWhileMoving end,
+    set = function(_, value) db.softInteractWhileMoving = value; ns.UpdateSoftInteractKey(); end });
 
-  Section(L.SECTION_APPEARANCE);
+  Page("appearance", L.SECTION_APPEARANCE);
   Add({ kind = kind.Dropdown, name = L.OPTION_STYLE, default = DEFAULTS.hudStyle,
     desc = L.OPTION_STYLE_DESC,
     values = function() return ns.HUD_STYLES end,
@@ -259,13 +280,13 @@ function ns.BuildSettings()
   local function TargetingUnavailable() return not ns.TargetingAvailable() end
   local function Yards(value) return L.VALUE_YARDS:format(value) end
 
-  Section(L.SECTION_TARGETING);
+  Page("targeting", L.SECTION_TARGETING);
   Slider(L.OPTION_INTERACT_RANGE, "interactRange", {
     desc = L.OPTION_INTERACT_RANGE_DESC,
     formatter = Yards, onChange = ns.UpdateTargeting, hidden = TargetingUnavailable,
     locked = ns.ForeverLootSparklesOwnsTargeting });
   Add({ kind = kind.Dropdown, name = L.OPTION_INTERACT_ARC, default = DEFAULTS.interactArc,
-    desc = L.OPTION_INTERACT_ARC_DESC .. " " .. L.OPTION_INTERACT_ARC_DYNAMIC_DESC,
+    desc = L.OPTION_INTERACT_ARC_DESC,
     hidden = TargetingUnavailable, locked = ns.ForeverLootSparklesOwnsTargeting,
     values = function() return {
       {text = L.VALUE_ARC_STRAIGHT_AHEAD, value = 0, icon = MEDIA .. "ArcStraightAhead"},
@@ -275,10 +296,13 @@ function ns.BuildSettings()
     } end,
     get = function() return db.interactArc end,
     set = function(_, value) db.interactArc = value; ns.ResetDynamicArc(); ns.UpdateTargeting(); end });
-  Add({ kind = kind.Button, name = L.OPTION_DYNAMIC_ARC_SETTINGS, desc = L.OPTION_DYNAMIC_ARC_SETTINGS_DESC, indent = 1,
-    button = L.SETTINGS_OPEN_WINDOW, click = ns.ToggleDynamicArcWindow, get = function() end,
-    hidden = function() return TargetingUnavailable() or db.interactArc ~= ns.DYNAMIC_ARC end,
-    locked = ns.ForeverLootSparklesOwnsTargeting });
+  -- While Dynamic is chosen, a section with its settings (Feat\DynamicArc.lua).
+  local function NotDynamic() return TargetingUnavailable() or db.interactArc ~= ns.DYNAMIC_ARC end
+  Section(L.ARC_TITLE, NotDynamic);
+  for _, setting in ipairs(ns.DynamicArcSettings()) do
+    setting.kind, setting.hidden, setting.locked = kind.Slider, NotDynamic, ns.ForeverLootSparklesOwnsTargeting;
+    Add(setting);
+  end
 
   -- One row per skill, shown only when the character has that profession or class. A skill's own options
   -- go under its row (indent = 1).
@@ -287,9 +311,11 @@ function ns.BuildSettings()
   local function NoSkinning() return not (ns.SkillUpSupported and ns.SkillKnown("Skin")) end
   local function NoFishing() return not (ns.FishingKnown and ns.FishingKnown()) end
   local function NoPickPocket() return not (ns.PickPocketAvailable and ns.PickPocketAvailable()) end
-  Section(L.SECTION_SKILLS, function()
-    return NoHerbalism() and NoMining() and NoSkinning() and NoFishing() and NoPickPocket();
-  end);
+  Page("skills", L.SECTION_SKILLS);
+  -- A note for a character with none of these skills, so the page isn't empty.
+  settings[#settings + 1] = { kind = kind.Empty, name = L.SETTINGS_NO_SKILLS, page = page, hidden = function()
+    return not (NoHerbalism() and NoMining() and NoSkinning() and NoFishing() and NoPickPocket());
+  end };
   -- Off, the HUD doesn't show the skill's targets (ns.SkillHidesTarget), so the target is resolved again.
   local function SkillChanged()
     UpdateLayout();
@@ -336,7 +362,6 @@ function ns.BuildSettings()
       ns.RefreshSettings();
     end });
   SkillCastBar("castBarFishing", "skillFishing", NoFishing);
-  SkillSoftKey("softKeyFishing", "skillFishing", NoFishing);
   Checkbox(L.OPTION_BOBBER_SPOTLIGHT, "bobberSpotlight", { desc = L.OPTION_BOBBER_SPOTLIGHT_DESC, indent = 1,
     hidden = function() return NoFishing() or not ns.BobberSpotlightSupported end,
     disabled = function() return not db.skillFishing end, onChange = FishingDisplaysChanged });
@@ -346,6 +371,7 @@ function ns.BuildSettings()
   Checkbox(L.OPTION_FISHING_CAST, "fishingCast", { desc = L.OPTION_FISHING_CAST_DESC, indent = 1,
     hidden = function() return NoFishing() or not ns.UpdateFishingCast end,
     disabled = function() return not db.skillFishing end, onChange = function() ns.UpdateFishingCast(); end });
+  SkillSoftKey("softKeyFishing", "skillFishing", NoFishing);
   Checkbox(L.OPTION_PICK_POCKET, "pickPocket", { desc = L.OPTION_PICK_POCKET_DESC,
     hidden = NoPickPocket, onChange = function() if ns.UpdatePickPocket then ns.UpdatePickPocket(); end end });
   Checkbox(L.OPTION_SAP_PICKED, "sapPicked", { desc = L.OPTION_SAP_PICKED_DESC, indent = 1, hidden = NoPickPocket,
@@ -358,7 +384,7 @@ function ns.BuildSettings()
     disabled = function() return not (db.skillHerbalism or db.skillMining or db.skillSkinning) end,
     onChange = function() if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end end });
 
-  Section(L.SECTION_TARGET_DISPLAYS);
+  Page("info", L.SECTION_TARGET_INFO);
   -- Quest objectives and lock lines come from the game's soft target tooltip, which the addon reads once per
   -- target while Read Target Tooltip is on.
   local function NoObjectives() return not (C_TooltipInfo and C_TooltipInfo.GetWorldCursor) end

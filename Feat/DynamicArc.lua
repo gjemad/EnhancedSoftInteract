@@ -1,4 +1,4 @@
-local ADDON_NAME, ns = ...;
+local _, ns = ...;
 local issecretvalue = ns.issecretvalue;
 local L = ns.L;
 
@@ -10,15 +10,14 @@ local L = ns.L;
 -- Only different targets count: going back to a target already counted doesn't narrow the arc, and the
 -- targets behind one narrowing don't count toward the next until the arc widens again.
 -- Feat\Targeting.lua sets the CVar from ns.DynamicArcLevel(). Its settings are in
--- EnhancedSoftInteractDB.dynamicArc, changed in the Dynamic Interaction Arc window (Dynamic Arc Settings
--- on the settings page, or /esi arc).
+-- EnhancedSoftInteractDB.dynamicArc, changed in the Targeting page's Dynamic Interaction Arc section.
 local DYNAMIC = "dynamic";
 ns.DYNAMIC_ARC = DYNAMIC;
 
 -- Each setting: its saved key, range, default, and text() returning its name and tooltip, read when the
--- window is built so the chosen language applies. seconds and arc pick how its value reads.
+-- settings are built so the chosen language applies. seconds and arc pick how its value reads.
 local SETTINGS = {
-  { key = "window", min = 1, max = 10, step = 0.5, default = 4, seconds = true,
+  { key = "window", min = 1, max = 10, step = 0.5, default = 1, seconds = true,
     text = function() return L.ARC_TIME_WINDOW, L.ARC_TIME_WINDOW_DESC end },
   { key = "narrowAt", min = 2, max = 6, step = 1, default = 3,
     text = function() return L.ARC_TARGETS, L.ARC_TARGETS_DESC end },
@@ -37,7 +36,6 @@ local recent = {}; --soft target arrivals, oldest first: { guid, time }
 local spent = {}; --GUIDs that already narrowed the arc, cleared when it widens
 local lastStep = -math.huge; --GetTime() of the last change of level
 local noTargetSince; --GetTime() since there has been no soft target, or nil with a target
-local window;
 
 local function Saved() return EnhancedSoftInteractDB.dynamicArc end
 
@@ -138,17 +136,9 @@ table.insert(ns.onLoad, function()
 end);
 
 ----
---  The Dynamic Interaction Arc window. Feat\Settings.lua builds it with the settings page, because
---  Forever's gamepad UI is tainted by frames created while the page is open, and its rows use the page's
---  sliders and tooltip.
+--  The settings: Targeting's Dynamic Interaction Arc section (Feat\SettingsDefinitions.lua), shown while
+--  Dynamic is chosen, has one slider row per setting.
 ----
-local ARC_ICONS = { [0] = "ArcStraightAhead", [1] = "ArcNarrow", [2] = "ArcWide" };
-local MEDIA = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\]];
-local ROW_HEIGHT = 34;
-local WIDTH = 540;
--- The value column fits the widest value, Straight Ahead; the slider and its right arrow end before it.
-local VALUE_WIDTH, VALUE_GAP = 100, 16;
-
 local function ArcName(arc)
   return arc == 0 and L.VALUE_ARC_STRAIGHT_AHEAD or arc == 1 and L.VALUE_ARC_NARROW or L.VALUE_ARC_WIDE;
 end
@@ -162,126 +152,18 @@ local function Format(item, value)
   return tostring(value);
 end
 
-local function CreateRow(w, item, y)
-  local row = CreateFrame("Frame", nil, w);
-  row:SetPoint("TOPLEFT", 18, y);
-  row:SetPoint("TOPRIGHT", -18, y);
-  row:SetHeight(ROW_HEIGHT);
-  row:EnableMouse(true);
-  row.highlight = row:CreateTexture(nil, "BACKGROUND");
-  row.highlight:SetAllPoints();
-  row.highlight:SetColorTexture(1, 1, 1, 0.15);
-  row.highlight:Hide();
-  local name, desc = item.text();
-  local data = { name = name, desc = desc, minValue = item.min, maxValue = item.max, valueStep = item.step };
-  ns.HoverSettingsTooltip(row, data);
-  local label = row:CreateFontString(nil, "ARTWORK", "GameFontNormal");
-  label:SetPoint("LEFT", 10, 0);
-  label:SetWidth(210);
-  label:SetJustifyH("LEFT");
-  label:SetText(data.name);
-  local value = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall");
-  value:SetPoint("RIGHT", -6, 0);
-  value:SetWidth(VALUE_WIDTH);
-  value:SetJustifyH("RIGHT");
-  local slider = ns.CreateSettingsSlider(row, data);
-  slider:SetPoint("RIGHT", -(6 + VALUE_WIDTH + VALUE_GAP), 0);
-  ns.HoverSettingsTooltip(slider, data, row);
-  slider:SetScript("OnValueChanged", function(_, v)
-    v = math.floor(v / item.step + 0.5) * item.step;
-    if slider.UpdateSteppers then slider:UpdateSteppers(); end
-    value:SetText(Format(item, v));
-    if row.loading then return end
-    Saved()[item.key] = v;
-    if item.arc and level then SetLevel(level); end
-  end);
-  function row.Load()
-    row.loading = true;
-    slider:SetValue(Saved()[item.key]);
-    if slider.UpdateSteppers then slider:UpdateSteppers(); end
-    value:SetText(Format(item, Saved()[item.key]));
-    row.loading = false;
-  end
-  return row;
-end
-
-function ns.CreateDynamicArcWindow()
-  local w = CreateFrame("Frame", "EnhancedSoftInteractDynamicArc", UIParent, "ButtonFrameBaseTemplate");
-  w:Hide();
-  w:SetPoint("RIGHT", -60, 0);
-  w:SetFrameStrata("DIALOG");
-  w:SetToplevel(true);
-  w:SetMovable(true);
-  w:EnableMouse(true);
-  w:RegisterForDrag("LeftButton");
-  w:SetClampedToScreen(true);
-  w:SetScript("OnDragStart", w.StartMoving);
-  w:SetScript("OnDragStop", w.StopMovingOrSizing);
-  w:SetBorder("ButtonFrameTemplateNoPortrait");
-  w:SetPortraitShown(false);
-  w.TitleBg = w:CreateTexture(nil, "BACKGROUND", "_UI-Frame-TitleTileBg", -6);
-  w.TitleBg:SetHeight(17);
-  w.TitleBg:SetPoint("TOPLEFT", 2, -3);
-  w.TitleBg:SetPoint("TOPRIGHT", -2, -3);
-  w:SetTitle(L.ARC_TITLE);
-  table.insert(UISpecialFrames, w:GetName());
-
-  -- The arc in use, with the Interaction Arc dropdown's icon.
-  w.icon = w:CreateTexture(nil, "ARTWORK");
-  w.icon:SetSize(24, 24);
-  w.icon:SetPoint("TOPLEFT", 28, -36);
-  w.current = w:CreateFontString(nil, "ARTWORK", "GameFontHighlight");
-  w.current:SetPoint("LEFT", w.icon, "RIGHT", 8, 0);
-  w.current:SetPoint("RIGHT", w, "RIGHT", -28, 0);
-  w.current:SetJustifyH("LEFT");
-
-  w.rows = {};
-  local y = -70;
+-- One slider definition per setting: name, tooltip, range, default, how its value reads, get and set.
+function ns.DynamicArcSettings()
+  local list = {};
   for _, item in ipairs(SETTINGS) do
-    w.rows[#w.rows + 1] = CreateRow(w, item, y);
-    y = y - ROW_HEIGHT;
+    local name, desc = item.text();
+    list[#list + 1] = { name = name, desc = desc, minValue = item.min, maxValue = item.max, valueStep = item.step,
+      default = item.default, formatter = function(value) return Format(item, value) end,
+      get = function() return Saved()[item.key] end,
+      set = function(_, value)
+        Saved()[item.key] = value;
+        if item.arc and level then SetLevel(level); end
+      end };
   end
-  w:SetSize(WIDTH, -y + 60);
-
-  local defaults = CreateFrame("Button", nil, w, "UIPanelButtonTemplate");
-  defaults:SetSize(140, 24);
-  defaults:SetPoint("BOTTOMRIGHT", -20, 18);
-  defaults:SetText(L.ARC_DEFAULTS);
-  defaults:SetScript("OnClick", function()
-    for _, item in ipairs(SETTINGS) do Saved()[item.key] = item.default; end
-    for _, row in ipairs(w.rows) do row.Load(); end
-    if level then SetLevel(level); end
-  end);
-
-  -- Shows the arc in use, or how to turn Dynamic on.
-  local function ShowCurrent()
-    if Active() then
-      local arc = ns.DynamicArcLevel();
-      w.icon:SetTexture(MEDIA .. ARC_ICONS[arc]);
-      w.icon:Show();
-      w.current:SetText(L.ARC_CURRENT:format(ArcName(arc)));
-    else
-      w.icon:Hide();
-      w.current:SetText(L.ARC_NOT_IN_USE);
-    end
-  end
-  local since = 0;
-  w:SetScript("OnUpdate", function(_, elapsed)
-    since = since + elapsed;
-    if since < 0.1 then return end
-    since = 0;
-    ShowCurrent();
-  end);
-  w:SetScript("OnShow", function()
-    for _, row in ipairs(w.rows) do row.Load(); end
-    ShowCurrent();
-  end);
-  window = w;
-  ns.dynamicArcWindow = w; --for the test tools
-  return w;
+  return list;
 end
-
-function ns.ToggleDynamicArcWindow()
-  if window then window:SetShown(not window:IsShown()); end
-end
-ns.slashCommands.arc = ns.ToggleDynamicArcWindow;

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.4-alpha (2026-12-10)
+
+### Features
+
+- Added Allow Interaction While Moving, which lets your Soft Interact Key interact while you move.
+
+### Improvements
+
+- The key on the HUD now fades when it changes.
+- The HUD now shows your Soft Interact Key as unusable when it can't interact, such as in combat. Pressing it in combat shakes the key and shows an error message.
+
+### Changes
+
+- The settings are now split into pages: General, Appearance, Targeting, Skills and Target Info. Enhanced Soft Interact itself shows the About page.
+- Allow NPC Interaction replaces Mode for the Soft Interact Key.
+- Removed the Enabled option. You can turn the addon off in the AddOns list.
+- Removed the Move HUD in Edit Mode button. /esi move still opens Edit Mode.
+
+### Bug fixes
+
+- Fixed an issue where the Soft Interact Key could cover the end of the target name when no Interact Key was bound.
+- Fixed an issue where the key on the HUD didn't turn grey for some targets you can't use.
+- Fixed an issue where the target name in the Elv style sat slightly above center.
+
 ## 0.7.3-alpha (2026-12-08)
 
 ### Features

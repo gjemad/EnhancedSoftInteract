@@ -349,8 +349,10 @@ function ModifierKey.Paint(frame)
   local layout = data.layout;
   local depth = cap.pressDepth or 0;
   local scale = layout.flat and 1 or math.max(0.1, 1 - 2 * depth / layout.height);
-  local shade = ((frame.outOfRange or frame.requirementText ~= nil) and 0.75 or 1)
-    * (layout.flat and 1 or (cap.pressShade or 1));
+  -- The key's blocked look (cap.blockAmount, eased by HUD\KeyCap.lua): out of range, a requirement, an Unable
+  -- cursor or an idle Soft Interact Key greys the labels like the key's own text.
+  local blocked = cap.blockAmount or ((frame.outOfRange or frame.requirementText ~= nil) and 1 or 0);
+  local shade = (1 - 0.25 * blocked) * (layout.flat and 1 or (cap.pressShade or 1));
   cap.text:SetAlpha(0);
   data.holder:Show(); data.glowHolder:Show();
   data.holder:SetScale(scale);

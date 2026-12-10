@@ -203,9 +203,9 @@ function ns.SetupKeyCap(hud)
   end
 
   -- The interact key can't use the target: out of range, a missing requirement, or any Unable cursor in
-  -- range, such as a locked chest.
+  -- range, such as a locked chest. An idle soft key (cap.softIdle) looks the same.
   local function KeyBlocked()
-    return frame.outOfRange or frame.requirementText ~= nil or ns.IsUnableKey(frame.colorKey);
+    return frame.outOfRange or frame.requirementText ~= nil or ns.IsUnableKey(frame.colorKey) or cap.softIdle or false;
   end
 
   -- A blocked interaction dims the input, and Classic (Red) turns to its grey disabled art; the status line
@@ -220,11 +220,68 @@ function ns.SetupKeyCap(hud)
     cap.symbolShadow:SetShown(x ~= 0 or y ~= 0);
     cap.symbolShadow:SetPoint("CENTER", cap.symbol, "CENTER", x, y);
   end
-  local function PaintKeyCap()
-    local blocked = KeyBlocked();
+  -- cap.blockAmount (0 to 1) eases toward KeyBlocked() while the HUD shows (UpdateBlockAmount), so the
+  -- key greys out and back over BLOCK_FADE.
+  local function Mix(a, b, t) return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t } end
+  local BLOCK_FADE = 0.1;
+  local blockTween = ns.CreateTween();
+  local PaintKeyCap;
+  local function Smooth(t) return t * t * (3 - 2 * t) end
+  local function Animating() return frame:IsShown() and not frame.fadingOut and frame:GetAlpha() > 0 end
+  -- The blocked amount to paint now: KeyBlocked() at once, unless EaseKeyBlock is easing toward it.
+  local function BlockAmount()
+    local target = KeyBlocked() and 1 or 0;
+    if blockTween.playing and cap.blockTarget == target then return cap.blockAmount end
+    blockTween:Stop();
+    cap.blockAmount, cap.blockTarget = target, nil;
+    return target;
+  end
+  -- Eases the blocked look from the amount it had (from) to KeyBlocked(), while the HUD shows. Target
+  -- changes and the Soft Interact Key's label call it; settings and bindings change it at once.
+  local function EaseKeyBlock(from)
+    local target = KeyBlocked() and 1 or 0;
+    if not (from and Animating()) or from == target or (blockTween.playing and cap.blockTarget == target) then return end
+    cap.blockTarget = target;
+    blockTween:Play(BLOCK_FADE * math.abs(target - from), function(t)
+      cap.blockAmount = from + (target - from) * Smooth(t);
+      PaintKeyCap();
+    end);
+    cap.blockAmount = from;
+    PaintKeyCap();
+  end
+  ns.BlockFadeTime = BLOCK_FADE; --for the test tools
+
+  -- The cap's alpha is its appear fade (cap.showAlpha) times its combat fade (cap.dimAlpha): in combat with
+  -- only a soft key set (no interact key bound), the idle soft key also fades to COMBAT_DIM, the HUD's
+  -- out-of-range opacity, easing over BLOCK_FADE.
+  local COMBAT_DIM = 0.75;
+  local dimTween = ns.CreateTween();
+  local function ApplyCapAlpha() cap:SetAlpha((cap.showAlpha or 1) * (cap.dimAlpha or 1)); end
+  local function SetShowAlpha(alpha) cap.showAlpha = alpha; ApplyCapAlpha(); end
+  local function UpdateDim()
+    local want = cap.softIdle == "combat" and ns.InteractKeyBound and not ns.InteractKeyBound() and COMBAT_DIM or 1;
+    if want == cap.dimTarget then return end
+    local from = cap.dimAlpha or 1;
+    cap.dimTarget = want;
+    if not Animating() or from == want then
+      dimTween:Stop();
+      cap.dimAlpha = want;
+      ApplyCapAlpha();
+      return;
+    end
+    dimTween:Play(BLOCK_FADE, function(t)
+      cap.dimAlpha = from + (want - from) * Smooth(t);
+      ApplyCapAlpha();
+    end);
+  end
+
+  function PaintKeyCap()
+    UpdateDim();
+    local amount = BlockAmount();
+    local blocked = amount >= 0.5;
     for state, slices in ipairs(cap.classicButton or {}) do
       for _, texture in ipairs(slices) do
-        local tint = (cap.pressShade or 1) * (blocked and 0.7 or 1);
+        local tint = (cap.pressShade or 1) * (1 - 0.3 * amount);
         texture:SetVertexColor(tint, tint * 0.98, tint * 0.93, 1);
         texture:SetAlpha(state == 1 and 1 or (cap.pressDepth or 0));
         texture:SetShown(cap.classic and not cap.red and cap:IsShown() and not cap.isGlyph
@@ -233,8 +290,8 @@ function ns.SetupKeyCap(hud)
     end
     for state, slices in ipairs(cap.redButton or {}) do
       local alpha;
-      if state == 3 then alpha = blocked and 1 or 0;
-      else alpha = blocked and 0 or (state == 1 and 1 or (cap.pressDepth or 0)); end
+      if state == 3 then alpha = amount;
+      else alpha = (1 - amount) * (state == 1 and 1 or (cap.pressDepth or 0)); end
       for _, texture in ipairs(slices) do
         texture:SetAlpha(alpha);
         texture:SetShown(cap.red and cap:IsShown() and not cap.isGlyph and (texture.classicWidth or 0) > 0);
@@ -248,7 +305,7 @@ function ns.SetupKeyCap(hud)
       local bg = data and data.backdropcolor or {0.1, 0.1, 0.1};
       cap.icon:SetColorTexture(bg[1] * 0.6, bg[2] * 0.6, bg[3] * 0.6, 1);
       cap.icon:SetVertexColor(1, 1, 1, 1);
-      local shade = blocked and 0.75 or 1;
+      local shade = 1 - 0.25 * amount;
       cap.text:SetTextColor(shade, shade, shade);
       PaintSymbol(shade, shade, shade);
       local style = ns.styles.Get();
@@ -258,14 +315,18 @@ function ns.SetupKeyCap(hud)
     end
     local shade = cap.pressShade or 1;
     local function Shaded(c) return c[1] * shade, c[2] * shade, c[3] * shade end
-    local neutral = blocked and {0.75, 0.75, 0.75};
-    cap.icon:SetDesaturated(cap.isGlyph and blocked and true or false);
-    if cap.isGlyph then
-      cap.icon:SetVertexColor(Shaded(neutral or WHITE));
+    local GREY = {0.75, 0.75, 0.75};
+    if cap.icon.SetDesaturation then
+      cap.icon:SetDesaturation(cap.isGlyph and amount or 0);
     else
-      cap.icon:SetVertexColor(Shaded(blocked and {0.7, 0.7, 0.7} or WHITE));
-      cap.text:SetTextColor(Shaded(neutral or cap.textColor));
-      PaintSymbol(Shaded(neutral or cap.textColor));
+      cap.icon:SetDesaturated(cap.isGlyph and blocked and true or false);
+    end
+    if cap.isGlyph then
+      cap.icon:SetVertexColor(Shaded(Mix(WHITE, GREY, amount)));
+    else
+      cap.icon:SetVertexColor(Shaded(Mix(WHITE, {0.7, 0.7, 0.7}, amount)));
+      cap.text:SetTextColor(Shaded(Mix(cap.textColor, GREY, amount)));
+      PaintSymbol(Shaded(Mix(cap.textColor, GREY, amount)));
     end
     local style = ns.styles.Get();
     if style.PaintKeyCap then style.PaintKeyCap(frame, cap, shade, blocked); end
@@ -296,6 +357,50 @@ function ns.SetupKeyCap(hud)
       return prefix .. height .. ":" .. width .. suffix;
     end);
     return text;
+  end
+  -- Places the key art around the face, from cap.capWidth and cap.capHeight. The key change transition
+  -- calls it every frame while the width eases.
+  local function LayoutArt()
+    local m = cap.art.margins;
+    local faceShareX, faceShareY = 1 - m[1] - m[3], 1 - m[2] - m[4];
+    local height = cap.capHeight / faceShareY;
+    local artWidth = cap.capWidth / faceShareX;
+    cap.icon:ClearAllPoints();
+    cap.icon:SetPoint("TOPLEFT", -m[1] * artWidth, m[2] * height);
+    cap.icon:SetPoint("BOTTOMRIGHT", m[3] * artWidth, -m[4] * height);
+    if cap.classic then
+      local canvasWidth, canvasHeight = cap.capWidth + 4 * cap.capHeight / 19, cap.capHeight * 22 / 19;
+      -- Very narrow plain fallbacks meet at their center; keep the two native end pieces proportional.
+      if cap.capWidth < 20 * cap.capHeight / 19 then canvasWidth = cap.capWidth * 6 / 5; end
+      local offsetY, edge = cap.capHeight / 38, math.min(canvasWidth * 0.5, cap.capHeight * 12 / 19);
+      cap.classicCanvasWidth, cap.classicCanvasHeight, cap.classicCanvasOffsetY = canvasWidth, canvasHeight, offsetY;
+      local widths = {edge, math.max(0, canvasWidth - edge * 2), edge};
+      local lefts = {0, edge, canvasWidth - edge};
+      for _, slices in ipairs(cap.classicButton) do
+        for i, texture in ipairs(slices) do
+          texture:ClearAllPoints();
+          texture:SetPoint("LEFT", cap, "CENTER", -canvasWidth * 0.5 + lefts[i], offsetY);
+          texture:SetSize(math.max(0.01, widths[i]), canvasHeight);
+          texture.classicWidth = widths[i];
+        end
+      end
+      if cap.red and cap.redButton then
+        -- Classic's art is 80 x 22 source texels with its outer column on each side and its top row clear.
+        local texelX, texelY = edge / 12, canvasHeight / 22;
+        local redWidth, redHeight = canvasWidth - 2 * texelX, canvasHeight - texelY;
+        local redEdge = math.min(redWidth * 0.5, redHeight * RED_EDGE / (RED_BOTTOM - RED_TOP));
+        local redWidths = {redEdge, math.max(0, redWidth - redEdge * 2), redEdge};
+        local redLefts = {0, redEdge, redWidth - redEdge};
+        for _, slices in ipairs(cap.redButton) do
+          for i, texture in ipairs(slices) do
+            texture:ClearAllPoints();
+            texture:SetPoint("LEFT", cap, "CENTER", -redWidth * 0.5 + redLefts[i], offsetY - texelY * 0.5);
+            texture:SetSize(math.max(0.01, redWidths[i]), redHeight);
+            texture.classicWidth = redWidths[i];
+          end
+        end
+      end
+    end
   end
   local function SetKeyCapText(text)
     local db = EnhancedSoftInteractDB;
@@ -364,7 +469,6 @@ function ns.SetupKeyCap(hud)
       local pixel = style.Pixel(frame);
       cap.capWidth = math.floor(cap.capWidth / pixel + 0.5) * pixel;
       cap.capHeight = math.floor(cap.capHeight / pixel + 0.5) * pixel;
-      height = cap.capHeight / faceShareY;
     end
     cap:SetSize(cap.capWidth, cap.capHeight);
     -- Fit the visible input face uniformly inside its fixed cell. Native shadow margins do not alter
@@ -373,61 +477,96 @@ function ns.SetupKeyCap(hud)
     cap.cellScale = math.min(1, cell / cap.capWidth, cell / cap.capHeight);
     if style.flatKey then cap.cellScale = 1; end --Elv fits its owned input before physical-pixel snapping
     cap:SetScale(cap.cellScale);
-    local artWidth = cap.capWidth / faceShareX;
-    cap.icon:ClearAllPoints();
-    cap.icon:SetPoint("TOPLEFT", -m[1] * artWidth, m[2] * height);
-    cap.icon:SetPoint("BOTTOMRIGHT", m[3] * artWidth, -m[4] * height);
-    if cap.classic then
-      local canvasWidth, canvasHeight = cap.capWidth + 4 * cap.capHeight / 19, cap.capHeight * 22 / 19;
-      -- Very narrow plain fallbacks meet at their center; keep the two native end pieces proportional.
-      if cap.capWidth < 20 * cap.capHeight / 19 then canvasWidth = cap.capWidth * 6 / 5; end
-      local offsetY, edge = cap.capHeight / 38, math.min(canvasWidth * 0.5, cap.capHeight * 12 / 19);
-      cap.classicCanvasWidth, cap.classicCanvasHeight, cap.classicCanvasOffsetY = canvasWidth, canvasHeight, offsetY;
-      local widths = {edge, math.max(0, canvasWidth - edge * 2), edge};
-      local lefts = {0, edge, canvasWidth - edge};
-      for _, slices in ipairs(cap.classicButton) do
-        for i, texture in ipairs(slices) do
-          texture:ClearAllPoints();
-          texture:SetPoint("LEFT", cap, "CENTER", -canvasWidth * 0.5 + lefts[i], offsetY);
-          texture:SetSize(math.max(0.01, widths[i]), canvasHeight);
-          texture.classicWidth = widths[i];
-        end
-      end
-      if cap.red and cap.redButton then
-        -- Classic's art is 80 x 22 source texels with its outer column on each side and its top row clear.
-        local texelX, texelY = edge / 12, canvasHeight / 22;
-        local redWidth, redHeight = canvasWidth - 2 * texelX, canvasHeight - texelY;
-        local redEdge = math.min(redWidth * 0.5, redHeight * RED_EDGE / (RED_BOTTOM - RED_TOP));
-        local redWidths = {redEdge, math.max(0, redWidth - redEdge * 2), redEdge};
-        local redLefts = {0, redEdge, redWidth - redEdge};
-        for _, slices in ipairs(cap.redButton) do
-          for i, texture in ipairs(slices) do
-            texture:ClearAllPoints();
-            texture:SetPoint("LEFT", cap, "CENTER", -redWidth * 0.5 + redLefts[i], offsetY - texelY * 0.5);
-            texture:SetSize(math.max(0.01, redWidths[i]), redHeight);
-            texture.classicWidth = redWidths[i];
-          end
-        end
-      end
-    end
+    LayoutArt();
     ns.ModifierKey.Layout(frame, db);
     PaintKeyCap();
   end
 
-  local function UpdateKeyCap()
-    local text, key;
-    if EnhancedSoftInteractDB.showKey then
-      text, key = GetInteractKeyText(frame == ns.frame);
-      if not text and frame.sampleName then text = "F"; end --the Edit Mode sample shows "F" when the key is unbound
-    end
-    cap.key = key;
-    cap:SetShown(text and true or false);
-    if text then SetKeyCapText(text);
-    else
-      ns.ModifierKey.Prepare(frame, nil, nil);
-      PaintKeyCap();
+  ----
+  --  Transitions while the HUD shows: a new key crossfades over KEY_FADE (the old label fades out in the
+  --  first half, the new one in over the second, as the key eases to its new width), a key that appears
+  --  fades in, and the blocked look eases over BLOCK_FADE. Only the label fades: cap.text, the key symbol,
+  --  Helpers\ModifierKey.lua's labels, Elv's slots, and a controller glyph, which is the cap's icon.
+  ----
+  local KEY_FADE = 0.12;
+  local keyTween, showTween = ns.CreateTween(), ns.CreateTween();
+  local function SetLabelAlpha(alpha)
+    cap.labelAlpha = alpha < 1 and alpha or nil;
+    local data = cap.modifierKey;
+    if data and data.holder then data.holder:SetAlpha(alpha); end
+    if not (data and data.managed) then cap.text:SetAlpha(alpha); end
+    cap.symbol:SetAlpha(alpha);
+    cap.symbolShadow:SetAlpha(alpha);
+    if cap.isGlyph then cap.icon:SetAlpha(alpha); else cap.icon:SetAlpha(1); end
+    for _, slot in ipairs(frame.elvKeySlots or {}) do
+      slot.icon:SetAlpha(alpha);
+      slot.label:SetAlpha(alpha);
     end
   end
 
+  -- animate: a target change or the Soft Interact Key's label, which crossfade and ease while the HUD
+  -- shows. Other callers (settings, bindings, styles) change the key at once.
+  local function UpdateKeyCap(animateRequest)
+    local blockFrom = cap.blockAmount;
+    local text, key, idle;
+    if EnhancedSoftInteractDB.showKey then
+      text, key, idle = GetInteractKeyText(frame == ns.frame);
+      if not text and frame.sampleName then text = "F"; end --the Edit Mode sample shows "F" when the key is unbound
+    end
+    local animate = animateRequest and Animating();
+    local wasShown, oldKey, oldText = cap:IsShown(), cap.key, cap.shownText;
+    local changed = animate and wasShown and text and oldText and (text ~= oldText or key ~= oldKey);
+    cap.key, cap.softIdle = key, idle or nil;
+    cap.shownText = text;
+    if not text then
+      keyTween:Stop(); showTween:Stop();
+      SetLabelAlpha(1);
+      SetShowAlpha(1);
+      cap:SetShown(false);
+      ns.ModifierKey.Prepare(frame, nil, nil);
+      PaintKeyCap();
+      return;
+    end
+    cap:SetShown(true);
+    if changed then
+      -- The old label fades out, then the new one replaces it and fades in as the width eases over.
+      local fromAlpha = cap.labelAlpha or 1;
+      keyTween:Play(KEY_FADE * 0.5 * fromAlpha, function(t)
+        SetLabelAlpha(fromAlpha * (1 - Smooth(t)));
+        if t < 1 then return end
+        local fromWidth, glyphBefore = cap.capWidth, cap.isGlyph;
+        SetKeyCapText(cap.shownText);
+        SetLabelAlpha(0);
+        local toWidth = cap.capWidth;
+        local ease = fromWidth and toWidth and glyphBefore == cap.isGlyph and not cap.isGlyph and fromWidth ~= toWidth;
+        keyTween:Play(KEY_FADE * 0.5, function(u)
+          local k = Smooth(u);
+          if ease then
+            cap.capWidth = fromWidth + (toWidth - fromWidth) * k;
+            cap:SetSize(cap.capWidth, cap.capHeight);
+            LayoutArt();
+            PaintKeyCap();
+          end
+          SetLabelAlpha(k);
+        end);
+      end);
+      EaseKeyBlock(blockFrom);
+      return;
+    end
+    if not animate then
+      keyTween:Stop(); showTween:Stop();
+      SetLabelAlpha(1);
+      SetShowAlpha(1);
+    end
+    if keyTween.playing then return end --the crossfade puts the text in at its midpoint
+    SetKeyCapText(text);
+    if animate and not wasShown then
+      SetShowAlpha(0);
+      showTween:Play(KEY_FADE, function(t) SetShowAlpha(Smooth(t)); end);
+    end
+    if animate then EaseKeyBlock(blockFrom); end
+  end
+
   hud.StyleKeyCap, hud.PaintKeyCap, hud.UpdateKeyCap, hud.KeyBlocked = StyleKeyCap, PaintKeyCap, UpdateKeyCap, KeyBlocked;
+  hud.EaseKeyBlock = EaseKeyBlock;
 end

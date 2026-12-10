@@ -3,8 +3,14 @@ local _, ns = ...;
 ns.AddLanguage("koKR", "Korean", "hinski", {
   ----  HUD  ----
   HUD_MOVE_CLOSER = "가까이 이동",
+  HUD_READY_TO_TURN_IN = "Ready to turn in", --under a quest's title once all its objectives are done
   HUD_IN_COMBAT = "전투중",
+  HUD_SOFT_KEY_COMBAT = "Soft Interact Key is unusable in combat.",
+  HUD_UNUSABLE = "Unusable",
+  HUD_ALREADY_PICKED = "Already pickpocketed",
   HUD_SKILL_TOO_LOW = "숙련도 부족 (%d/%d)", --your skill, the skill the node needs
+  HUD_FISH_MAY_GET_AWAY = "Fish may get away (%s/%d)", --your Fishing skill with its bonus from your pole and lures, the skill at which every cast catches
+  HUD_FISH_SKILL_TOO_LOW = "Too low skill level (%s/%d)", --your Fishing skill with its bonus from your pole and lures, the skill the zone needs
   HUD_KEY_NUMPAD = "N%s", --a numpad key on the button: the digit or symbol, as in N3 or N+
 
   ----  HUD styles  ----
@@ -12,18 +18,28 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   STYLE_RUNIC_LINE = "북유럽풍 선",
   STYLE_PLAIN_TEXT = "단순 문자",
 
-  ----  Settings: Enabled and Interact Key  ----
-  OPTION_ENABLED = "활성화",
-  OPTION_ENABLED_DESC = "소프트 타겟 HUD를 표시합니다.",
+  ----  Settings: General  ----
+  SECTION_GENERAL = "General",
   OPTION_ALWAYS_INTERACT_KEY = "상호작용 단축키 항상 활성화",
   OPTION_ALWAYS_INTERACT_KEY_DESC = "어떤 요소로 인해 게임의 상호작용 단축키가 꺼지면 다시 켭니다.",
   OPTION_INTERACT_KEY = "상호작용 단축키",
-  OPTION_INTERACT_KEY_DESC = "상호작용에 사용할 단축키를 설정합니다.\n\n칸을 클릭한 뒤 단축키를 누르세요. 마우스 오른쪽 클릭으로 해제합니다.",
+  OPTION_INTERACT_KEY_DESC = "The game's own Interact Key keybind. It interacts with the target the HUD shows, also in combat. Pick this if you have a key to spare for it.\n\nClick a slot, then press a key. Right-click clears it.",
   OPTION_AUTO_LOOT_CONFLICT = "자동 전리품 획득 충돌",
   OPTION_AUTO_LOOT_CONFLICT_TEXT = '자동 전리품 획득 단축키 충돌: %s은(는) 이미 "%s"에 지정되어 있습니다.', --the key, the action
   OPTION_AUTO_LOOT_CONFLICT_DESC = "자동 전리품 획득 단축키는 %s, 상호작용 단축키는 %s입니다.", --the modifier, the key
   OPTION_AUTO_LOOT_CONFLICT_CLEAR_DESC = '해제하면 "%s" 지정이 %s에서 제거됩니다.', --the action, the key
-  OPTION_INTERACT_SOUND_DESC = "대상과 상호작용할 수 있게 되었을 때와 더 이상 할 수 없게 되었을 때 소리를 재생합니다.",
+  OPTION_SOFT_INTERACT_KEY = "Soft Interact Key",
+  OPTION_SOFT_INTERACT_KEY_DESC = "A keybind you can put on a key that's already bound, such as Space for Jump. It interacts while the HUD shows a target you can use, and the key does its usual action the rest of the time. Pick this if you don't have a key to spare.\n\nClick a slot, then press a key. Right-click clears it.",
+  OPTION_SOFT_INTERACT_KEY_WARNING = "Warning:", --shown in red before OPTION_SOFT_INTERACT_KEY_COMBAT
+  OPTION_SOFT_INTERACT_KEY_COMBAT = "Unusable in combat. The game doesn't let addons change keybinds during combat.", --English, needs translation
+  OPTION_SOFT_KEY_JUMP = "Jump Conflict",
+  OPTION_SOFT_KEY_JUMP_TEXT = 'Soft Interact Key conflict: %s is also bound to "%s".', --the key, the action
+  OPTION_SOFT_KEY_JUMP_DESC = "When the HUD shows a target you can use, pressing %s interacts with it instead of jumping, even while you move.", --the key
+  OPTION_SOFT_INTERACT_NPCS = "Allow NPC Interaction",
+  OPTION_SOFT_INTERACT_NPCS_DESC = "Lets your Soft Interact Key interact with NPCs.",
+  OPTION_SOFT_INTERACT_MOVING = "Allow Interaction While Moving",
+  OPTION_SOFT_INTERACT_MOVING_DESC = "Lets your Soft Interact Key interact with a target while you move.",
+  OPTION_INTERACT_SOUND_DESC = "Plays a sound when the target you can interact with changes.",
   OPTION_ALWAYS_INTERACT_ICONS = "상호작용 단축키 아이콘 항상 모두 표시",
   OPTION_ALWAYS_INTERACT_ICONS_DESC = "게임의 상호작용 단축키 아이콘 설정을 '모두 표시'로 유지하여, HUD가 모든 대상에 맞는 아이콘을 표시할 수 있게 합니다.",
 
@@ -44,6 +60,8 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   OPTION_LANGUAGE_RELOAD = "다시 로드 필요",
   OPTION_LANGUAGE_RELOAD_TEXT = "언어를 바꾸려면 /reload를 입력하세요.",
   VALUE_LANGUAGE_AUTO = "게임 언어",
+  OPTION_NPC_TITLES = "Show NPC Titles",
+  OPTION_NPC_TITLES_DESC = "Shows an NPC's title, such as <Innkeeper>, under its name.",
   OPTION_SHOW_ICON = "아이콘 표시",
   OPTION_SHOW_ICON_DESC = "HUD에 상호작용 아이콘을 표시합니다.",
   OPTION_SHOW_BUTTON = "상호작용 단축키 표시",
@@ -55,10 +73,16 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   VALUE_BUTTON_PLUNDERSTORM = "플런더스톰",
   OPTION_SWAP_SIDES = "아이콘과 상호작용 단축키 위치 교체",
   OPTION_SWAP_SIDES_DESC = "아이콘을 오른쪽으로, 상호작용 키를 왼쪽으로 옮깁니다.",
+  OPTION_MIN_WIDTH = "Minimum Width",
+  OPTION_MIN_WIDTH_DESC = "Sets how narrow the name's space in the HUD can get. Short names leave it this wide.\n\nThe value is for the Normal size. Small and Large scale it.",
+  OPTION_MAX_WIDTH = "Maximum Width",
+  OPTION_MAX_WIDTH_DESC = "Sets how wide the name's space in the HUD can get. Longer names get a smaller font, then end in \"...\".\n\nThe value is for the Normal size. Small and Large scale it.",
   OPTION_CAST_BAR = "시전바 사용",
   OPTION_CAST_BAR_DESC = "채집하거나 무언가를 여는 동안 HUD에 시전바를 표시합니다.",
   OPTION_CAST_TIMER = "시전바 타이머 표시",
   OPTION_CAST_TIMER_DESC = "시전이 끝날 때까지 남은 시간(초)을 표시합니다.",
+  OPTION_CAST_EXTEND = "Extend Cast Bar",
+  OPTION_CAST_EXTEND_DESC = "Starts the cast bar under the interaction icon. It still ends where the name ends.",
   OPTION_HIDE_GAME_CAST_BAR = "기본 시전바 자동 숨김",
   OPTION_HIDE_GAME_CAST_BAR_DESC = "HUD가 시전을 표시하는 동안 기본 시전바를 숨깁니다.",
   OPTION_CAST_CLICKED = "클릭한 대상에도 표시",
@@ -74,9 +98,64 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   VALUE_ARC_STRAIGHT_AHEAD = "정면",
   VALUE_ARC_NARROW = "좁게",
   VALUE_ARC_WIDE = "넓게",
+  VALUE_ARC_DYNAMIC = "Dynamic",
 
-  ----  Settings: Target Displays  ----
-  SECTION_TARGET_DISPLAYS = "대상 표시",
+  ----  Settings: Dynamic Interaction Arc  ----
+  ARC_TITLE = "Dynamic Interaction Arc",
+  ARC_TIME_WINDOW = "Time Window",
+  ARC_TIME_WINDOW_DESC = "Sets how many seconds back your target changes count.",
+  ARC_TARGETS = "Targets Before Narrowing",
+  ARC_TARGETS_DESC = "Sets how many different targets within the time window make the arc narrower.",
+  ARC_WAIT = "Time Between Narrowing",
+  ARC_WAIT_DESC = "Sets how long the arc waits before it narrows again.",
+  ARC_WIDEN = "Time Before Widening",
+  ARC_WIDEN_DESC = "Sets how long you need to be without a target before the arc gets wider.",
+  ARC_WIDEST = "Widest Arc",
+  ARC_WIDEST_DESC = "Sets the arc Dynamic starts with and widens back to.",
+  ARC_NARROWEST = "Narrowest Arc",
+  ARC_NARROWEST_DESC = "Sets how far Dynamic can narrow the arc.",
+  VALUE_SECONDS = "%s sec", --the number of seconds
+
+  ----  Settings: Skills  ----
+  SECTION_SKILLS = "Skills",
+  SETTINGS_NO_SKILLS = "Your character has none of the skills these options are for.",
+  OPTION_SKILL_HERBALISM = "Herbalism",
+  OPTION_SKILL_HERBALISM_DESC = "Shows the HUD on herbs.",
+  OPTION_SKILL_MINING = "Mining",
+  OPTION_SKILL_MINING_DESC = "Shows the HUD on ore veins.",
+  OPTION_SKILL_SKINNING = "Skinning",
+  OPTION_SKILL_SKINNING_DESC = "Shows the HUD on corpses you can skin.",
+  OPTION_SKILL_CAST_BAR = "Show Cast Bar",
+  OPTION_SKILL_CAST_BAR_DESC = "Shows the cast bar in the HUD while you use this skill.",
+  OPTION_SKILL_SOFT_KEY = "Use Soft Interact Key",
+  OPTION_SKILL_SOFT_KEY_DESC = "Lets your Soft Interact Key use this skill.",
+  OPTION_SKILL_FISHING = "Fishing",
+  OPTION_SKILL_FISHING_DESC = "Shows the HUD on fishing pools and your bobber, with a note when your Fishing skill is too low for the zone or fish may get away.",
+  OPTION_BOBBER_SPOTLIGHT = "Spotlight Bobber",
+  OPTION_BOBBER_SPOTLIGHT_DESC = "Darkens the water around your fishing bobber so it's easier to spot.",
+  OPTION_BOBBER_RIPPLES = "Bobber Ripples",
+  OPTION_BOBBER_RIPPLES_DESC = "Sends a faint ring of light out from your fishing bobber every few seconds.",
+  OPTION_FISHING_CAST = "Double-Tap to Fish",
+  OPTION_FISHING_CAST_DESC = "With a fishing pole equipped and nothing to interact with, tapping your interact key or Soft Interact Key twice casts Fishing.",
+  OPTION_PICK_POCKET = "Pick Pocket",
+  OPTION_PICK_POCKET_DESC = "While you're stealthed, the HUD shows the humanoid in front of you, and your interact key picks its pocket. Turns on soft targeting for enemies while you're stealthed and out of combat.",
+  OPTION_SAP_PICKED = "Sap Picked Targets",
+  OPTION_SAP_PICKED_DESC = "Casts Sap on enemies whose pockets you already picked.",
+  OPTION_SKILL_HIDE_MAXED = "Hide Skill-Up Icon at Max Skill",
+  OPTION_SKILL_HIDE_MAXED_DESC = "Hides the skill-up icon while your skill is at its current maximum.",
+
+  ----  Settings: Target Info  ----
+  SECTION_TARGET_INFO = "Target Info",
+  OPTION_READ_TARGET_TOOLTIP = "Read Target Tooltip",
+  OPTION_READ_TARGET_TOOLTIP_DESC = "Lets the HUD read your target's tooltip, so it can show your quest objectives and why a target can't be used, such as \"Locked\". When unchecked, the HUD shows neither.\n\nIf the game's target tooltip is turned off, the addon turns it on for a moment to read it.",
+  OPTION_SHOW_QUEST_OBJECTIVES = "Show Quest Objectives",
+  OPTION_SHOW_QUEST_OBJECTIVES_DESC = "Shows your quests for the target and your progress on their objectives.",
+  OPTION_OBJECTIVE_POSITION = "Objective Position",
+  OPTION_OBJECTIVE_POSITION_DESC = "Sets whether your quest objectives show below or above the HUD.",
+  VALUE_OBJECTIVES_BELOW = "Below",
+  VALUE_OBJECTIVES_ABOVE = "Above",
+  OPTION_HIDE_COMPLETED_OBJECTIVES = "Hide Completed Objectives",
+  OPTION_HIDE_COMPLETED_OBJECTIVES_DESC = "Hides an objective once it's done, after its check mark shows.",
   OPTION_TARGET_ICONS = "대상 아이콘 표시",
   OPTION_TARGET_ICONS_DESC = "상호작용 대상 위에 게임의 상호작용 아이콘을 표시합니다.",
   OPTION_TARGET_ICONS_NPC = "NPC",
@@ -88,7 +167,7 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   OPTION_QUEST_LOOT_EFFECT = "퀘스트 아이템 전리품 효과 표시",
   OPTION_QUEST_LOOT_EFFECT_DESC = "획득할 수 있는 퀘스트 아이템에 대해 게임의 전리품 효과를 켭니다.",
   OPTION_LOOT_EFFECT = "대상 전리품 효과 표시",
-  OPTION_LOOT_EFFECT_DESC = "상호작용 대상이 광맥, 약초 또는 퀘스트 오브젝트일 때 전리품 효과를 표시합니다.",
+  OPTION_LOOT_EFFECT_DESC = "Shows a loot effect on your soft target when it's an ore vein or a herb.",
   OPTION_LOOT_EFFECT_ORE = "광맥",
   OPTION_LOOT_EFFECT_ORE_DESC = "광맥에 전리품 효과를 표시합니다.",
   OPTION_LOOT_EFFECT_HERBS = "약초",
@@ -103,12 +182,14 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   CONFLICT_FOREVER_LOOT_SPARKLES_QUEST = 'Forever Loot Sparkles가 퀘스트 아이템의 전리품 효과를 처리하고 있습니다. 여기서 변경하려면 Forever Loot Sparkles에서 "Show quest item sparkles"를 끄세요.',
 
   ----  Settings page  ----
-  SETTINGS_SUBTITLE = "여기서 HUD를 설정합니다. 위치 이동은 편집 모드를 사용하세요.",
-  SETTINGS_MOVE_HUD = "편집 모드에서 HUD 이동",
-  SETTINGS_MOVE_HUD_DESC = "편집 모드에서 HUD를 드래그해 이동시킬 수 있습니다.",
+  SETTINGS_HIDE_PREVIEW = "Hide Preview",
+  SETTINGS_SHOW_PREVIEW = "Show Preview",
+  SETTINGS_PREVIEW_DESC = "Shows or hides the preview, to make more room for the options.",
   SETTINGS_OPEN = "설정 열기", --the button on the HUD in Edit Mode
   SETTINGS_PRESS_KEY = "단축키를 눌러 주세요",
   SETTINGS_CLEAR = "해제",
+  SETTINGS_RESET_OPTION = "Reset",
+  SETTINGS_RESET_DEFAULT = "Default: %s", --the default value
   SETTINGS_ON = "켜짐",
   SETTINGS_OFF = "꺼짐",
 
@@ -123,9 +204,13 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   PREVIEW_CAST_DESC = "채집하거나 여는 대상에 시전바를 표시합니다.",
   PREVIEW_SECRET = "알 수 없는 이름",
   PREVIEW_SECRET_DESC = "게임이 애드온에 이름을 공개하지 않는 대상을 표시합니다.",
+  PREVIEW_OBJECTIVE = "Objective",
+  PREVIEW_OBJECTIVE_DESC = "Shows the target as part of a quest.",
+  -- The preview's sample quest and its objective, as the game's tooltip writes them.
+  PREVIEW_QUEST_TITLE = "Supply Run",
+  PREVIEW_OBJECTIVE_TEXT = "Supplies found: %d/%d", --how many found, how many needed
 
   ----  About page  ----
-  ABOUT = "정보",
   ABOUT_VERSION = "버전 %s", --the addon's version
   ABOUT_COMMANDS = "명령어",
   ABOUT_COMMAND_SETTINGS = "설정을 엽니다",
@@ -169,4 +254,12 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   --     ["Silverleaf"] = "Silberblatt",
   --   },
   NODE_NAMES = {},
+
+  ----  Fishing areas  ----
+  -- Optional. Zones are found by ID in every language; these sub-zones, whose Fishing skill differs from
+  -- their zone's, are found by name. A language file pairs the English name with the name the game shows:
+  --   FISHING_AREA_NAMES = {
+  --     ["Jaguero Isle"] = "(the sub-zone's name in your language)",
+  --   },
+  FISHING_AREA_NAMES = {},
 });

@@ -68,12 +68,12 @@ local function CreateTranslators(page, y)
   return y;
 end
 
-local function CreateAboutPage()
-  if not (ns.settingsCategory and Settings.RegisterCanvasLayoutSubcategory) then return end
+-- The addon's own page in Interface > AddOns; Feat\Settings.lua registers it, with the settings pages under it.
+function ns.CreateAboutPage(addonTitle)
   local page = CreateFrame("Frame", "EnhancedSoftInteractAbout", UIParent);
   page:Hide();
   ns.aboutPage = page; --for the test tools
-  local title = Text(page, ns.settingsPanel.name, "GameFontNormalLarge");
+  local title = Text(page, addonTitle, "GameFontNormalLarge");
   title:SetPoint("TOPLEFT", 16, -16);
   title:SetTextColor(1, 0.82, 0.25);
   local version = AddonVersion();
@@ -134,9 +134,6 @@ local function CreateAboutPage()
   page:SetScript("OnHide", function()
     for _, box in ipairs(page.linkBoxes) do box:ClearFocus(); end
   end);
-  page.name = L.ABOUT;
-  page.parent = ns.settingsPanel.name;
-  Settings.RegisterCanvasLayoutSubcategory(ns.settingsCategory, page, L.ABOUT);
+  page.name = addonTitle;
+  return page;
 end
-
-table.insert(ns.onLoad, CreateAboutPage);

@@ -7,12 +7,14 @@ local issecretvalue = ns.issecretvalue;
 --   1. Pick Pocket, whenever Feat\PickPocket.lua would take the interact key (its click button)
 --   2. Double-Tap to Fish, whenever Feat\FishingCast.lua would take the interact key (its button), so the
 --      Fishing section's Double-Tap to Fish option covers both keys
---   3. INTERACTTARGET, while the HUD shows a soft interact target that isn't blocked. In the Objects and
---      Corpses mode (softInteractMode "objects"), only game objects and dead units (loot, skinning) count.
+--   3. INTERACTTARGET, while the HUD shows a soft interact target that isn't blocked. Unless Allow NPC
+--      Interaction is checked (softInteractNpcs), only game objects and dead units (loot, skinning) count.
 -- Each skill's Use Soft Interact Key option (ns.SkillSoftKeyAllowed, softKeyPickPocket) can leave that
 -- skill's targets and actions to the key's own binding.
--- Nothing is bound while the player moves, so the key still jumps when running past a target, or in
--- combat: override bindings can't change then, so they go at PLAYER_REGEN_DISABLED, before the lockdown.
+-- Nothing is bound while the player moves, so the key still jumps when running past a target, unless Allow
+-- Interaction While Moving (softInteractWhileMoving) is on; nor in combat: override bindings can't change then, so
+-- they go at PLAYER_REGEN_DISABLED, before the lockdown. In combat the HUD's key cap shows the key
+-- disabled, and a press shows the game's red combat error.
 -- A key that is also an INTERACTTARGET key is left alone, since those already do all of this.
 
 local function Known(value)
@@ -43,10 +45,14 @@ local function FreeKeys()
   return keys;
 end
 
+local function InCombat()
+  return combatStarted or InCombatLockdown();
+end
+
 local function Usable()
   local db = EnhancedSoftInteractDB;
   if not (db and db.enabled and ns.loggedIn) then return false end
-  return not (combatStarted or InCombatLockdown() or ns.frame.inEditMode);
+  return not (InCombat() or ns.frame.inEditMode);
 end
 
 -- Whether the soft interact target is a kind the key acts on: not a target of a skill whose Use Soft
@@ -55,7 +61,7 @@ end
 local function KindAllowed()
   local frame = ns.frame;
   if not ns.SkillSoftKeyAllowed(frame.colorKey, frame.lastTarget) then return false end
-  if EnhancedSoftInteractDB.softInteractMode == "all" then return true end
+  if EnhancedSoftInteractDB.softInteractNpcs then return true end
   local unit = "softinteract";
   if UnitIsGameObject and Known(UnitIsGameObject(unit)) == true then return true end
   return Known(UnitIsDead(unit)) == true;
@@ -80,6 +86,12 @@ local function FishingAllowed()
   return ns.FishingCastActive and ns.FishingCastActive() or false;
 end
 
+-- Moving leaves the key its own action, unless Allow Interaction While Moving is on. A secret answer counts as moving.
+local function MovingBlocks()
+  if EnhancedSoftInteractDB.softInteractWhileMoving then return false end
+  return Known(IsPlayerMoving()) ~= false;
+end
+
 local function PickAllowed()
   return EnhancedSoftInteractDB.softKeyPickPocket ~= false;
 end
@@ -87,24 +99,60 @@ end
 -- The action for every free key: "pick", "fish", "interact" or nil.
 local function Action()
   if not Usable() or #FreeKeys() == 0 then return nil end
-  if Known(IsPlayerMoving()) ~= false then return nil end
+  if MovingBlocks() then return nil end
   if ns.PickPocketKeyCasts and ns.PickPocketKeyCasts() then return PickAllowed() and "pick" or nil end
   if FishingAllowed() then return "fish" end
   if InteractTargetShown() and not Blocked() then return "interact" end
   return nil;
 end
 
--- The soft key the HUD's key cap shows, or nil for the interact key: the first free key while the HUD
--- shows a target the key acts on and the player stands still (moving, the key jumps). Range doesn't
--- change it. While the HUD fades out after losing its target, the label stays as it was.
-local heldLabel;
+local function InteractKeyBound()
+  for _, key in ipairs({ GetBindingKey("INTERACTTARGET") }) do
+    if Known(key) then return true end
+  end
+  return false;
+end
+ns.InteractKeyBound = InteractKeyBound;
+
+-- The warning under the Soft Interact Key row while Allow Interaction While Moving is checked and a soft key
+-- is also bound to Jump, which it then doesn't do while moving near a target: its text and its tooltip. nil
+-- otherwise.
+function ns.SoftKeyJumpText()
+  if not EnhancedSoftInteractDB.softInteractWhileMoving then return nil end
+  local L = ns.L;
+  for i = 1, 2 do
+    local key = Keys()[i];
+    if key and GetBindingAction(key) == "JUMP" then
+      local keyText = GetBindingText(key);
+      return L.OPTION_SOFT_KEY_JUMP_TEXT:format(keyText, BINDING_NAME_JUMP or "Jump"), L.OPTION_SOFT_KEY_JUMP_DESC:format(keyText);
+    end
+  end
+end --HUD\KeyCap.lua fades the key in combat when only a soft key is set
+
+-- The soft key the HUD's key cap shows, or nil for the interact key, and whether it is idle: the first
+-- free key while the HUD shows a target the key acts on and the player stands still (or Allow Interaction
+-- While Moving is on). In combat the cap keeps the soft key for such a target, idle with the value "combat", and a press
+-- shows the game's combat error (HUD\Interaction.lua). Moving, the key jumps, so the cap shows the interact
+-- key; with no interact key bound it keeps the soft key, idle. The cap draws an idle key like a blocked
+-- key. Range doesn't change it. While the HUD fades out after losing its target, the label stays as it was.
+local heldLabel, heldIdle;
 function ns.SoftInteractLabelKey()
   local frame = ns.frame;
-  if not frame:IsShown() then heldLabel = nil; return nil end
-  if frame.fadingOut or not frame.targetState then return heldLabel end
-  local key = Usable() and Known(IsPlayerMoving()) == false and FreeKeys()[1];
-  heldLabel = key and (frame.pickShown and PickAllowed() or not frame.pickShown and InteractTargetShown()) and key or nil;
-  return heldLabel;
+  if not frame:IsShown() then heldLabel, heldIdle = nil, nil; return nil end
+  if frame.fadingOut or not frame.targetState then return heldLabel, heldIdle end
+  local key = EnhancedSoftInteractDB.enabled and FreeKeys()[1];
+  local wouldAct = key and (frame.pickShown and PickAllowed() or not frame.pickShown and InteractTargetShown());
+  local acts = wouldAct and Usable() and not MovingBlocks();
+  if wouldAct and InCombat() and ns.loggedIn and not frame.inEditMode then
+    heldLabel, heldIdle = key, "combat";
+  elseif acts then
+    heldLabel, heldIdle = key, false;
+  elseif key and not InteractKeyBound() then
+    heldLabel, heldIdle = key, true;
+  else
+    heldLabel, heldIdle = nil, nil;
+  end
+  return heldLabel, heldIdle;
 end
 
 local CLICK_BUTTONS = { pick = "EnhancedSoftInteractPickPocket", fish = "EnhancedSoftInteractFishing" };
@@ -130,13 +178,14 @@ local function SetBindings(action)
 end
 
 -- Redraws the key cap when it shows another key than it should. The cap can be drawn while the HUD is
--- still hidden, before a new target shows it, so this checks the key it shows, not the last label.
+-- still hidden, before a new target shows it, so this checks the key it shows, not the last label. The
+-- layout is redone with it: with no interact key bound, the cap was hidden and its cell collapsed.
 local function Refresh()
   SetBindings(Action());
   local cap = ns.frame.keyCap;
   if not (EnhancedSoftInteractDB and EnhancedSoftInteractDB.showKey) or not cap then return end
-  local _, want = ns.GetInteractKeyText(true);
-  if want and want ~= cap.key and ns.UpdateKeyCap then ns.UpdateKeyCap(); end
+  local _, want, idle = ns.GetInteractKeyText(true);
+  if (want ~= cap.key or (idle or false) ~= (cap.softIdle or false)) and ns.RefreshKeyCap then ns.RefreshKeyCap(true); end
 end
 
 local watcher = CreateFrame("Frame");

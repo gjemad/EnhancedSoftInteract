@@ -29,11 +29,11 @@ local DEFAULTS = {
   -- Retail defaults to Plunderstorm keys; Forever and the Classic clients default to the Classic keys.
   elvFont = "PT Sans Narrow", keyStyle = build >= 100000 and "plunderstorm" or "classic",
   -- The game's own defaults are 10 yards, straight ahead.
-  interactRange = 20, interactArc = 1,
+  interactRange = 20, interactArc = "dynamic",
   skillHerbalism = true, skillMining = true, skillSkinning = true, skillUpHideMaxed = true, skillFishing = true, castBarHerbalism = true, castBarMining = true,
   castBarSkinning = true, castBarFishing = true, bobberSpotlight = false, bobberRipples = false, fishingCast = true, pickPocket = true, sapPicked = true,
   -- softInteractKeys (up to two keys) has no default; Feat\SettingsDefinitions.lua creates it.
-  softInteractMode = "objects", softKeyHerbalism = true, softKeyMining = true, softKeySkinning = true, softKeyFishing = true,
+  softInteractNpcs = false, softInteractWhileMoving = true, softKeyHerbalism = true, softKeyMining = true, softKeySkinning = true, softKeyFishing = true,
   softKeyPickPocket = true,
 };
 -- Each settings slider's {min, max, step}.
@@ -235,6 +235,7 @@ local function LoadSettings()
     if db[key] == nil then db[key] = value; end
   end
   db.layouts = db.layouts or {};
+  db.enabled = true; --the settings have no Enabled row, so a value saved off by an earlier version is undone
   db.font = db.font or media:GetDefault("font"); --not in DEFAULTS: fonts from other addons may register later
   ns.ApplyLanguage(db.language);
   ns.styles.UpdateNames();
@@ -243,10 +244,11 @@ local function LoadSettings()
 end
 
 -- The key cap follows binding and input device changes once the settings are loaded.
-local function RefreshKeyCap()
+-- animate: crossfade a changed key while the HUD shows (the Soft Interact Key's label).
+local function RefreshKeyCap(animate)
   if not frame.loaded then return end
   for _, h in ipairs(huds) do
-    h.UpdateKeyCap();
+    h.UpdateKeyCap(animate);
     h.UpdateLayout();
   end
 end

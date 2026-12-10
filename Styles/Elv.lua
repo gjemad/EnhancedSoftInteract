@@ -172,7 +172,8 @@ local function KeyWidth(frame, height)
 end
 
 local function PaintInput(frame)
-  local shade = (frame.outOfRange or frame.requirementText) and 0.75 or 1;
+  local amount = frame.keyCap.blockAmount or ((frame.outOfRange or frame.requirementText) and 1 or 0);
+  local shade = 1 - 0.25 * amount; --the key cap's blocked look, eased (HUD\KeyCap.lua)
   for _, slot in ipairs(frame.elvKeySlots or {}) do
     slot.icon:SetVertexColor(shade, shade, shade, 1);
     slot.label:SetTextColor(shade, shade, shade);
@@ -267,11 +268,12 @@ ns.styles.Register("elv", {
     return top - height + FillInset(pixel) + pixel;
   end,
   CastSpan = function(frame) return frame.elvCastLeft, frame.elvCastWidth end, --set by Layout
-  -- The ready name sits 2 units above center. A status line lifts the name and sits between it and the line.
+  -- The ready name is centered on the panel, its capitals level with the key label's. A status line lifts the
+  -- name 2 units plus 0.36 font sizes and sits between it and the line.
   NameOffset = function(_, db, amount)
     local size = ns.styles.Size(db);
     -- 0.36 font sizes keeps the smaller name's descenders clear of the status line in every font.
-    return 2 * size.inputScale + size.fontSize * 0.36 * amount;
+    return (2 * size.inputScale + size.fontSize * 0.36) * amount;
   end,
   RequirementY = function(_, db) return -ns.styles.Size(db).fontSize * 0.31 end,
   -- The interaction icon sits inside its square, clear of the border.

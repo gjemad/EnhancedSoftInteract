@@ -1,11 +1,15 @@
 local ADDON_NAME, ns = ...;
 local L = ns.L;
 local MEDIA = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\]];
-local panel, card;
+local ADDON_TITLE = "Enhanced Soft Interact";
+local card;
 local rows = {};
 local ROW_HEIGHT = 36;
 local SUB_OPTION_INDENT = 24;
-local pageItems, pageContent, pageHeight = {};
+local SLIDER_VALUE_WIDTH = 96;
+-- The settings pages, each a submenu under the About page, in definition order: id, name, frame, content,
+-- items (headers and rows with their place), height, conflict boxes and the submenu's category.
+local pages = {};
 ns.settingsSections = {}; --section headers by name, for the test tools
 local RefreshPreview;
 ns.settingsRows = rows; --for the test tools, like settingsCard, settingsPreview and previewToggles
@@ -146,8 +150,7 @@ local function CreateSlider(row, data)
   slider:HookScript("OnValueChanged", slider.UpdateSteppers);
   return slider;
 end
-ns.CreateSettingsSlider = CreateSlider; --also used by the Dynamic Interaction Arc window
-ns.HoverSettingsTooltip = Hover;
+ns.CreateSettingsSlider = CreateSlider; --for the test tools
 
 ----
 --  Binding slots: two buttons for a game binding, like the game's Keybindings page. Click a slot, then
@@ -256,10 +259,13 @@ local function CreateRow(content, data, y)
       Changed(data, (data.partial and data.partial()) or not not self:GetChecked());
     end);
   elseif data.kind == ns.SettingType.Slider then
+    -- The value column fits the widest value, Straight Ahead, so every slider on every page lines up.
     row.control = CreateSlider(row, data);
-    row.control:SetPoint("RIGHT", -64, 0);
+    row.control:SetPoint("RIGHT", -(2 + SLIDER_VALUE_WIDTH + 12), 0);
     row.value = Label(row, "", "GameFontHighlightSmall");
     row.value:SetPoint("RIGHT", -2, 0);
+    row.value:SetWidth(SLIDER_VALUE_WIDTH);
+    row.value:SetJustifyH("RIGHT");
     row.control:SetScript("OnValueChanged", function(_, value)
       if row.refreshing then return end
       local stepped = math.floor(value / data.valueStep + 0.5) * data.valueStep;
@@ -330,9 +336,8 @@ end
 -- A box over the rows another addon's setting locks: a dark overlay, a warning badge and the client's
 -- options_frame_child border, the nine-slice atlas the preview frame uses. The box takes the mouse, so
 -- the rows under it show no tooltips and only the badge explains the lock. The mouse wheel still scrolls.
-local conflictBoxes = {};
--- Locked rows in separate places get a box each. At most four: Range and Arc, the icon rows through Show Quest
--- Item Loot Effect, and two loot effect sub-options with a free one between them.
+-- Locked rows in separate places get a box each, per page. At most four: Range and Arc, the icon rows through
+-- Show Quest Item Loot Effect, and two loot effect sub-options with a free one between them.
 local CONFLICT_BOXES = 4;
 
 local function CreateConflictBox(content)
@@ -366,12 +371,12 @@ local function CreateConflictBox(content)
   return box;
 end
 
--- One box over each run of shown locked rows. A hidden row doesn't end a run; a shown unlocked one does.
-local function UpdateConflictBox()
-  if not conflictBoxes[1] then return end
+-- One box over each run of shown locked rows on a page. A hidden row doesn't end a run; a shown unlocked one does.
+local function UpdateConflictBoxes(page)
+  local conflictBoxes = page.conflictBoxes;
   local runs, first, last = {}, nil, nil;
   for _, row in ipairs(rows) do
-    if not row.settingsHidden then
+    if row.data.page == page.id and not row.settingsHidden then
       if row.data.locked and row.data.locked() then
         first = first or row;
         last = row;
@@ -391,6 +396,21 @@ local function UpdateConflictBox()
       box:SetPoint("BOTTOMRIGHT", run[2], "BOTTOMRIGHT", 0, 0);
     end
   end
+end
+
+-- Places each shown item under the last, closing up hidden ones, and returns the height they gave back.
+local function LayOut(items)
+  local removed = 0;
+  for _, item in ipairs(items) do
+    if item.hidden then
+      item.frame.settingsHidden = item.hidden() or false;
+      item.frame:SetShown(not item.frame.settingsHidden);
+    end
+    item.frame:SetPoint("TOPLEFT", item.inset, -item.y + removed);
+    item.frame:SetPoint("TOPRIGHT", -item.inset, -item.y + removed);
+    if item.frame.settingsHidden then removed = removed + (item.height or ROW_HEIGHT); end
+  end
+  return removed;
 end
 
 function ns.RefreshSettings()
@@ -420,18 +440,10 @@ function ns.RefreshSettings()
     end
     row.refreshing = false;
   end
-  local removed = 0;
-  for _, item in ipairs(pageItems) do
-    if item.hidden then
-      item.frame.settingsHidden = item.hidden() or false;
-      item.frame:SetShown(not item.frame.settingsHidden);
-    end
-    item.frame:SetPoint("TOPLEFT", item.inset, -item.y + removed);
-    item.frame:SetPoint("TOPRIGHT", -item.inset, -item.y + removed);
-    if item.frame.settingsHidden then removed = removed + (item.height or ROW_HEIGHT); end
+  for _, page in ipairs(pages) do
+    page.content:SetHeight(page.height - LayOut(page.items));
+    UpdateConflictBoxes(page);
   end
-  if pageContent then pageContent:SetHeight(pageHeight - removed); end
-  UpdateConflictBox();
   if RefreshPreview then RefreshPreview(); end
 end
 
@@ -574,32 +586,61 @@ function ns.CreateSettingsSection(parent, name)
   return heading;
 end
 
-local function CreatePage()
-  panel = CreateFrame("Frame", "EnhancedSoftInteractSettings", UIParent);
-  panel.name = "Enhanced Soft Interact";
-  panel:Hide();
-  ns.settingsPanel = panel;
-  local title = Label(panel, panel.name, "GameFontNormalLarge");
-  title:SetPoint("TOPLEFT", 16, -16);
-  title:SetTextColor(1, 0.82, 0.25);
-  local subtitle = Label(panel, L.SETTINGS_SUBTITLE, "GameFontHighlightSmall");
-  subtitle:SetPoint("TOPLEFT", 16, -48);
-  local move = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate");
-  move:SetSize(210, 26);
-  move:SetPoint("TOPRIGHT", -20, -14);
-  move:SetText(L.SETTINGS_MOVE_HUD);
-  move:SetScript("OnClick", ns.OpenHUDInEditMode);
-  Hover(move, { name = L.SETTINGS_MOVE_HUD, desc = L.SETTINGS_MOVE_HUD_DESC });
-  local previewToggle = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate");
-  previewToggle:SetSize(120, 26);
-  previewToggle:SetPoint("RIGHT", move, "LEFT", -8, 0);
-  ns.settingsPreviewToggle = previewToggle; --for the test tools
-  -- The preview sits in a fixed frame above the scrolling options, like Blizzard's nameplate preview,
-  -- so it stays in view while options change. Clients without that frame art get a plain border.
-  local previewFrame = CreateFrame("Frame", nil, panel, "BackdropTemplate");
-  previewFrame:SetPoint("TOPLEFT", 16, -66);
-  previewFrame:SetPoint("TOPRIGHT", -20, -66);
-  previewFrame:SetHeight(206);
+-- Adds a definition's header or row to content at y, records it in items and returns the next y.
+local function Place(data, content, items, y)
+  if data.kind == ns.SettingType.Empty then
+    local holder = CreateFrame("Frame", nil, content);
+    holder:SetHeight(ROW_HEIGHT);
+    Label(holder, data.name, "GameFontDisable"):SetPoint("LEFT", 8, 0);
+    items[#items + 1] = {frame = holder, inset = 8, y = y, hidden = data.hidden, height = ROW_HEIGHT};
+    return y + ROW_HEIGHT;
+  end
+  if data.kind == ns.SettingType.Section then
+    y = y + 18;
+    local heading = ns.CreateSettingsSection(content, data.name);
+    heading:SetPoint("TOPLEFT", 0, -y);
+    heading:SetPoint("TOPRIGHT", 0, -y);
+    -- A hidden header gives back its own height and the gap above it.
+    items[#items + 1] = {frame = heading, inset = 0, y = y, hidden = data.hidden, height = 18 + 26};
+    ns.settingsSections[data.name] = heading; --for the test tools
+    return y + 26;
+  end
+  CreateRow(content, data, y);
+  items[#items + 1] = {frame = rows[#rows], inset = 8, y = y};
+  return y + ROW_HEIGHT;
+end
+
+-- Every page starts its options under its title. The Appearance page also has the preview frame, one HUD
+-- sample and its checkboxes, above its options, with the Hide Preview button beside its title.
+local OPTIONS_TOP, PREVIEW_HEIGHT = 48, 206;
+local previewFrame, previewPage;
+
+-- Hiding the preview (showPreview, saved) gives its room to the Appearance page's options.
+local function PlacePreview()
+  local shown = EnhancedSoftInteractDB.showPreview ~= false;
+  previewFrame:SetShown(shown);
+  previewPage.scroll:SetPoint("TOPLEFT", 16, -(OPTIONS_TOP + (shown and PREVIEW_HEIGHT + 8 or 0)));
+  previewPage.previewToggle:SetText(shown and L.SETTINGS_HIDE_PREVIEW or L.SETTINGS_SHOW_PREVIEW);
+end
+
+local function CreatePreview(page)
+  previewPage = page;
+  ns.settingsPreviewPage = page.frame; --for the test tools
+  previewFrame = CreateFrame("Frame", nil, page.frame, "BackdropTemplate");
+  previewFrame:SetPoint("TOPLEFT", 16, -OPTIONS_TOP);
+  previewFrame:SetPoint("TOPRIGHT", -20, -OPTIONS_TOP);
+  previewFrame:SetHeight(PREVIEW_HEIGHT);
+  page.previewToggle = CreateFrame("Button", nil, page.frame, "UIPanelButtonTemplate");
+  page.previewToggle:SetSize(120, 26);
+  page.previewToggle:SetPoint("TOPRIGHT", -20, -14);
+  page.previewToggle:SetScript("OnClick", function()
+    EnhancedSoftInteractDB.showPreview = EnhancedSoftInteractDB.showPreview == false;
+    if card then card:Hide(); end
+    PlacePreview();
+  end);
+  Hover(page.previewToggle, { name = PREVIEW or "Preview", desc = L.SETTINGS_PREVIEW_DESC });
+  ns.settingsPreviewToggle = page.previewToggle; --for the test tools
+  -- Like Blizzard's nameplate preview; clients without that frame art get a plain border.
   if C_Texture.GetAtlasInfo("options_frame_child") then
     local border = previewFrame:CreateTexture(nil, "BACKGROUND");
     border:SetAtlas("options_frame_child");
@@ -622,60 +663,89 @@ local function CreatePage()
   local sample = ns.AddHUD(preview);
   ns.settingsPreview = preview;
   CreatePreviewControls(sample, ns.CreatePreviewPicker(), previewFrame);
-  local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate");
-  scroll:SetPoint("BOTTOMRIGHT", -36, 16);
-  -- Hiding the preview (showPreview, saved) gives its room to the options.
-  local function PlacePreview()
-    local shown = EnhancedSoftInteractDB.showPreview ~= false;
-    previewFrame:SetShown(shown);
-    scroll:SetPoint("TOPLEFT", 16, shown and -280 or -66);
-    previewToggle:SetText(shown and L.SETTINGS_HIDE_PREVIEW or L.SETTINGS_SHOW_PREVIEW);
-  end
-  previewToggle:SetScript("OnClick", function()
-    EnhancedSoftInteractDB.showPreview = EnhancedSoftInteractDB.showPreview == false;
-    if card then card:Hide(); end
-    PlacePreview();
-  end);
-  Hover(previewToggle, { name = PREVIEW or "Preview", desc = L.SETTINGS_PREVIEW_DESC });
-  PlacePreview();
-  local content = CreateFrame("Frame", nil, scroll);
-  content:SetWidth(580);
-  scroll:SetScrollChild(content);
-  scroll:HookScript("OnVerticalScroll", function() if card then card:Hide(); end end);
-  scroll:SetScript("OnSizeChanged", function(_, width) if width > 0 then content:SetWidth(width); end end);
-  local y = 0;
-  local definitions = ns.BuildSettings();
-  for _, data in ipairs(definitions) do
-    if data.kind == ns.SettingType.Section then
-      y = y + 18;
-      local heading = ns.CreateSettingsSection(content, data.name);
-      heading:SetPoint("TOPLEFT", 0, -y);
-      heading:SetPoint("TOPRIGHT", 0, -y);
-      -- A hidden header gives back its own height and the gap above it.
-      pageItems[#pageItems + 1] = {frame = heading, inset = 0, y = y, hidden = data.hidden, height = 18 + 26};
-      ns.settingsSections[data.name] = heading; --for the test tools
-      y = y + 26;
-    else
-      CreateRow(content, data, y);
-      pageItems[#pageItems + 1] = {frame = rows[#rows], inset = 8, y = y};
-      y = y + ROW_HEIGHT;
+end
+
+-- One settings page: its name as the title, and its options in a scrolling list below it.
+local function CreateSettingsPage(id, name)
+  local frame = CreateFrame("Frame", "EnhancedSoftInteractSettings" .. id:gsub("^%l", string.upper), UIParent);
+  frame.name, frame.parent = name, ADDON_TITLE;
+  frame:Hide();
+  local page = { id = id, name = name, frame = frame, items = {}, conflictBoxes = {} };
+  local title = Label(frame, name, "GameFontNormalLarge");
+  title:SetPoint("TOPLEFT", 16, -16);
+  title:SetTextColor(1, 0.82, 0.25);
+  page.scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate");
+  page.scroll:SetPoint("TOPLEFT", 16, -OPTIONS_TOP);
+  page.scroll:SetPoint("BOTTOMRIGHT", -36, 16);
+  page.content = CreateFrame("Frame", nil, page.scroll);
+  page.content:SetWidth(580);
+  page.scroll:SetScrollChild(page.content);
+  page.scroll:HookScript("OnVerticalScroll", function() if card then card:Hide(); end end);
+  page.scroll:SetScript("OnSizeChanged", function(_, width) if width > 0 then page.content:SetWidth(width); end end);
+  frame:SetScript("OnShow", ns.RefreshSettings);
+  frame:SetScript("OnHide", function() if card then card:Hide(); end ns.SettingsDropdown.Close(); StopListening(); end);
+  pages[#pages + 1] = page;
+  return page;
+end
+
+local function SettingsShown()
+  for _, page in ipairs(pages) do if page.frame:IsShown() then return true end end
+  return false;
+end
+
+-- The addon's entry in Interface > AddOns is the About page (Feat\SettingsAbout.lua), with one submenu per
+-- settings page. A client without submenus lists each page as its own entry.
+local function RegisterPages()
+  local about = ns.CreateAboutPage(ADDON_TITLE);
+  if Settings.RegisterCanvasLayoutSubcategory then
+    local category = Settings.RegisterCanvasLayoutCategory(about, ADDON_TITLE);
+    Settings.RegisterAddOnCategory(category);
+    ns.aboutCategory = category;
+    for _, page in ipairs(pages) do
+      page.category = Settings.RegisterCanvasLayoutSubcategory(category, page.frame, page.name);
+    end
+  else
+    for _, page in ipairs(pages) do
+      page.frame.parent = nil;
+      page.category = Settings.RegisterCanvasLayoutCategory(page.frame, ADDON_TITLE .. ": " .. page.name);
+      Settings.RegisterAddOnCategory(page.category);
     end
   end
-  content:SetHeight(y + 20);
-  pageContent, pageHeight = content, y + 20;
-  for index = 1, CONFLICT_BOXES do conflictBoxes[index] = CreateConflictBox(content); end
-  ns.settingsConflictBox = conflictBoxes[1]; --for the test tools
-  ns.settingsConflictBoxes = conflictBoxes; --for the test tools
+  ns.settingsCategory = pages[1].category; --the first page, which /esi opens
+end
+
+local function CreatePage()
+  local definitions = ns.BuildSettings();
+  local page, y;
+  for _, data in ipairs(definitions) do
+    if data.kind == ns.SettingType.Page then
+      if page then page.height = y + 20; end
+      page, y = CreateSettingsPage(data.page, data.name), 0;
+    else
+      y = Place(data, page.content, page.items, y);
+    end
+  end
+  page.height = y + 20;
+  for _, each in ipairs(pages) do
+    each.content:SetHeight(each.height);
+    for index = 1, CONFLICT_BOXES do each.conflictBoxes[index] = CreateConflictBox(each.content); end
+  end
+  local first = pages[1].frame;
+  ns.settingsPanel = first; --for the test tools, like settingsPages
+  ns.settingsPages = pages;
+  ns.settingsConflictBoxes = {}; --every page's, for the test tools
+  for _, each in ipairs(pages) do
+    for _, box in ipairs(each.conflictBoxes) do ns.settingsConflictBoxes[#ns.settingsConflictBoxes + 1] = box; end
+  end
+  for _, each in ipairs(pages) do
+    if each.id == "appearance" then CreatePreview(each); end
+  end
+  PlacePreview();
   CreateCard();
-  ns.SettingsDropdown.CreateList(panel);
-  ns.CreateDynamicArcWindow(); --Feat\DynamicArc.lua
-  panel:SetScript("OnShow", ns.RefreshSettings);
-  panel:SetScript("OnHide", function() card:Hide(); ns.SettingsDropdown.Close(); StopListening(); end);
-  panel:RegisterEvent("UPDATE_BINDINGS"); --bindings changed outside the page
-  panel:SetScript("OnEvent", function() if panel:IsShown() then ns.RefreshSettings(); end end);
-  local category = Settings.RegisterCanvasLayoutCategory(panel, panel.name);
-  Settings.RegisterAddOnCategory(category);
-  ns.settingsCategory = category;
+  ns.SettingsDropdown.CreateList();
+  first:RegisterEvent("UPDATE_BINDINGS"); --bindings changed outside the page
+  first:SetScript("OnEvent", function() if SettingsShown() then ns.RefreshSettings(); end end);
+  RegisterPages();
 end
 
 function ns.OpenSettings()

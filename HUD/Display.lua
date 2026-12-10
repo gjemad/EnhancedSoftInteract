@@ -78,6 +78,7 @@ function ns.SetupDisplay(hud)
     -- Cursor refreshes supply the artwork; the current style and option own its visibility.
     frame.icon:SetShown(ns.styles.ShowIcon(EnhancedSoftInteractDB));
     hud.SetName(target.name);
+    local blockFrom = frame.keyCap.blockAmount; --the key's blocked look eases from here (hud.EaseKeyBlock)
     local knownTarget, iconKey, outOfRange = target.knownTarget, target.iconKey, target.outOfRange;
     local signature = target.signature;
     local sameTarget = knownTarget and knownTarget == frame.lastTarget
@@ -87,7 +88,7 @@ function ns.SetupDisplay(hud)
       hud.AnchorIcon();
       return target, false;
     end
-    hud.UpdateKeyCap(); --bindings and text measurement are unchanged during repeat range checks
+    hud.UpdateKeyCap(true); --bindings and text measurement are unchanged during repeat range checks
     -- It's a switch when the visible frame changes to another target or another action, not only its range.
     local action = target.action;
     local visible = frame:IsShown() and not frame.fadingOut;
@@ -118,6 +119,7 @@ function ns.SetupDisplay(hud)
       hud.FadeTo(toAlpha, (hud.GetFadeTimes()), false);
     end
     if switched then hud.PlaySwitchAnim(); end
+    if visible then hud.EaseKeyBlock(blockFrom); end
 
     return target, true;
   end

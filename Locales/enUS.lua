@@ -20,7 +20,7 @@ local _, ns = ...;
 --
 --  Prefixes: HUD_ the HUD itself. SECTION_ settings headers. OPTION_ settings rows, with _DESC for the
 --  tooltip. VALUE_ dropdown choices and slider values. STYLE_ HUD styles. SETTINGS_ the rest of the
---  settings page. ARC_ the Dynamic Interaction Arc window. PREVIEW_ the preview's checkboxes. CHAT_ chat messages. GAME_ the game's own option
+--  settings page. ARC_ the Dynamic Interaction Arc section. PREVIEW_ the preview's checkboxes. CHAT_ chat messages. GAME_ the game's own option
 --  names, used only if the game doesn't provide them.
 ----
 ns.AddLanguage("enUS", "English", nil, {
@@ -28,6 +28,7 @@ ns.AddLanguage("enUS", "English", nil, {
   HUD_MOVE_CLOSER = "Move closer",
   HUD_READY_TO_TURN_IN = "Ready to turn in", --under a quest's title once all its objectives are done
   HUD_IN_COMBAT = "In combat",
+  HUD_SOFT_KEY_COMBAT = "Soft Interact Key is unusable in combat.",
   HUD_UNUSABLE = "Unusable",
   HUD_ALREADY_PICKED = "Already pickpocketed",
   HUD_SKILL_TOO_LOW = "Too low skill level (%d/%d)", --your skill, the skill the node needs
@@ -40,24 +41,28 @@ ns.AddLanguage("enUS", "English", nil, {
   STYLE_RUNIC_LINE = "Runic Line",
   STYLE_PLAIN_TEXT = "Plain Text",
 
-  ----  Settings: Enabled and Interact Key  ----
-  OPTION_ENABLED = "Enabled",
-  OPTION_ENABLED_DESC = "Shows the HUD for your soft target.",
+  ----  Settings: General  ----
+  SECTION_GENERAL = "General",
   OPTION_ALWAYS_INTERACT_KEY = "Always Enable Interact Key",
   OPTION_ALWAYS_INTERACT_KEY_DESC = "Turns the game's interact key back on if something turns it off.",
   OPTION_INTERACT_KEY = "Interact Key",
-  OPTION_INTERACT_KEY_DESC = "Sets the keys you interact with.\n\nClick a slot, then press a key. Right-click clears it.",
+  OPTION_INTERACT_KEY_DESC = "The game's own Interact Key keybind. It interacts with the target the HUD shows, also in combat. Pick this if you have a key to spare for it.\n\nClick a slot, then press a key. Right-click clears it.",
   OPTION_AUTO_LOOT_CONFLICT = "Auto-Loot Conflict",
   OPTION_AUTO_LOOT_CONFLICT_TEXT = 'Auto Loot Key conflict: %s is already bound to "%s".', --the key, the action
   OPTION_AUTO_LOOT_CONFLICT_DESC = "Your Auto Loot Key is %s and your Interact Key is %s.", --the modifier, the key
   OPTION_AUTO_LOOT_CONFLICT_CLEAR_DESC = 'Clear removes "%s" from %s.', --the action, the key
   OPTION_SOFT_INTERACT_KEY = "Soft Interact Key",
-  OPTION_SOFT_INTERACT_KEY_DESC = "Picks keys that also interact while the HUD shows a target you can use. Their keybinds stay as they are, and they don't take a keybind slot. The rest of the time, a key does what it's bound to, such as Jump.\n\nWhile you move or are in combat, the key always does what it's bound to. Click a slot, then press a key. Right-click clears it.",
-  OPTION_SOFT_INTERACT_MODE = "Mode",
-  OPTION_SOFT_INTERACT_MODE_DESC = "Sets which targets your Soft Interact Key interacts with.\n\nObjects and Corpses leaves NPCs alone, so the key only opens, gathers, loots and skins. Pick Pocket still works.\n\nAll Targets also talks to NPCs.",
-  VALUE_SOFT_INTERACT_OBJECTS = "Objects and Corpses",
-  VALUE_SOFT_INTERACT_ALL = "All Targets",
-  OPTION_INTERACT_SOUND_DESC = "Plays a sound when you can interact with a target, and when you no longer can.",
+  OPTION_SOFT_INTERACT_KEY_DESC = "A keybind you can put on a key that's already bound, such as Space for Jump. It interacts while the HUD shows a target you can use, and the key does its usual action the rest of the time. Pick this if you don't have a key to spare.\n\nClick a slot, then press a key. Right-click clears it.",
+  OPTION_SOFT_INTERACT_KEY_WARNING = "Warning:", --shown in red before OPTION_SOFT_INTERACT_KEY_COMBAT
+  OPTION_SOFT_INTERACT_KEY_COMBAT = "Unusable in combat. The game doesn't let addons change keybinds during combat.",
+  OPTION_SOFT_KEY_JUMP = "Jump Conflict",
+  OPTION_SOFT_KEY_JUMP_TEXT = 'Soft Interact Key conflict: %s is also bound to "%s".', --the key, the action
+  OPTION_SOFT_KEY_JUMP_DESC = "When the HUD shows a target you can use, pressing %s interacts with it instead of jumping, even while you move.", --the key
+  OPTION_SOFT_INTERACT_NPCS = "Allow NPC Interaction",
+  OPTION_SOFT_INTERACT_NPCS_DESC = "Lets your Soft Interact Key interact with NPCs.",
+  OPTION_SOFT_INTERACT_MOVING = "Allow Interaction While Moving",
+  OPTION_SOFT_INTERACT_MOVING_DESC = "Lets your Soft Interact Key interact with a target while you move.",
+  OPTION_INTERACT_SOUND_DESC = "Plays a sound when the target you can interact with changes.",
   OPTION_ALWAYS_INTERACT_ICONS = "Always Show All Interact Key Icons",
   OPTION_ALWAYS_INTERACT_ICONS_DESC = "Keeps the game's Interact Key Icons on Show All, so the HUD can show the right icon for every target.",
 
@@ -117,14 +122,9 @@ ns.AddLanguage("enUS", "English", nil, {
   VALUE_ARC_NARROW = "Narrow",
   VALUE_ARC_WIDE = "Wide",
   VALUE_ARC_DYNAMIC = "Dynamic",
-  OPTION_INTERACT_ARC_DYNAMIC_DESC = "Dynamic starts wide and narrows when several targets stand close together.",
-  OPTION_DYNAMIC_ARC_SETTINGS = "Dynamic Arc Settings",
-  OPTION_DYNAMIC_ARC_SETTINGS_DESC = "Opens the settings for when Dynamic narrows and widens the arc.",
 
-  ----  Dynamic Interaction Arc window  ----
+  ----  Settings: Dynamic Interaction Arc  ----
   ARC_TITLE = "Dynamic Interaction Arc",
-  ARC_CURRENT = "Current arc: %s", --the arc's name, such as Narrow
-  ARC_NOT_IN_USE = "Choose Dynamic under Interaction Arc to use these settings.",
   ARC_TIME_WINDOW = "Time Window",
   ARC_TIME_WINDOW_DESC = "Sets how many seconds back your target changes count.",
   ARC_TARGETS = "Targets Before Narrowing",
@@ -137,11 +137,11 @@ ns.AddLanguage("enUS", "English", nil, {
   ARC_WIDEST_DESC = "Sets the arc Dynamic starts with and widens back to.",
   ARC_NARROWEST = "Narrowest Arc",
   ARC_NARROWEST_DESC = "Sets how far Dynamic can narrow the arc.",
-  ARC_DEFAULTS = "Reset to Defaults",
   VALUE_SECONDS = "%s sec", --the number of seconds
 
   ----  Settings: Skills  ----
   SECTION_SKILLS = "Skills",
+  SETTINGS_NO_SKILLS = "Your character has none of the skills these options are for.",
   OPTION_SKILL_HERBALISM = "Herbalism",
   OPTION_SKILL_HERBALISM_DESC = "Shows the HUD on herbs.",
   OPTION_SKILL_MINING = "Mining",
@@ -167,10 +167,10 @@ ns.AddLanguage("enUS", "English", nil, {
   OPTION_SKILL_HIDE_MAXED = "Hide Skill-Up Icon at Max Skill",
   OPTION_SKILL_HIDE_MAXED_DESC = "Hides the skill-up icon while your skill is at its current maximum.",
 
-  ----  Settings: Target Displays  ----
-  SECTION_TARGET_DISPLAYS = "Target Displays",
+  ----  Settings: Target Info  ----
+  SECTION_TARGET_INFO = "Target Info",
   OPTION_READ_TARGET_TOOLTIP = "Read Target Tooltip",
-  OPTION_READ_TARGET_TOOLTIP_DESC = "Reads the game's target tooltip once for each new target, so the HUD can show your quest objectives and why something can't be used, such as \"Locked\". If your own target tooltip is off, the addon turns it on for that one read.\n\nTurned off, the HUD shows no quest objectives and no reasons from the tooltip.",
+  OPTION_READ_TARGET_TOOLTIP_DESC = "Lets the HUD read your target's tooltip, so it can show your quest objectives and why a target can't be used, such as \"Locked\". When unchecked, the HUD shows neither.\n\nIf the game's target tooltip is turned off, the addon turns it on for a moment to read it.",
   OPTION_SHOW_QUEST_OBJECTIVES = "Show Quest Objectives",
   OPTION_SHOW_QUEST_OBJECTIVES_DESC = "Shows your quests for the target and your progress on their objectives.",
   OPTION_OBJECTIVE_POSITION = "Objective Position",
@@ -205,16 +205,12 @@ ns.AddLanguage("enUS", "English", nil, {
   CONFLICT_FOREVER_LOOT_SPARKLES_QUEST = 'Forever Loot Sparkles handles the loot effect on quest items. To change it here, turn off "Show quest item sparkles" in Forever Loot Sparkles.',
 
   ----  Settings page  ----
-  SETTINGS_SUBTITLE = "Customize the HUD here. Use Edit Mode to move it.",
-  SETTINGS_MOVE_HUD = "Move HUD in Edit Mode",
-  SETTINGS_MOVE_HUD_DESC = "Opens Edit Mode so you can drag the HUD.",
   SETTINGS_HIDE_PREVIEW = "Hide Preview",
   SETTINGS_SHOW_PREVIEW = "Show Preview",
   SETTINGS_PREVIEW_DESC = "Shows or hides the preview, to make more room for the options.",
   SETTINGS_OPEN = "Open Settings", --the button on the HUD in Edit Mode
   SETTINGS_PRESS_KEY = "Press a key",
   SETTINGS_CLEAR = "Clear",
-  SETTINGS_OPEN_WINDOW = "Open", --the button that opens a settings window
   SETTINGS_RESET_OPTION = "Reset",
   SETTINGS_RESET_DEFAULT = "Default: %s", --the default value
   SETTINGS_ON = "On",
@@ -238,7 +234,6 @@ ns.AddLanguage("enUS", "English", nil, {
   PREVIEW_OBJECTIVE_TEXT = "Supplies found: %d/%d", --how many found, how many needed
 
   ----  About page  ----
-  ABOUT = "About",
   ABOUT_VERSION = "Version %s", --the addon's version
   ABOUT_COMMANDS = "Commands",
   ABOUT_COMMAND_SETTINGS = "Opens the settings",
