@@ -4,6 +4,10 @@ local frame, issecretvalue = ns.frame, ns.issecretvalue;
 -- A cast GUID does not identify its object. Keep a conservative association from an interact
 -- attempt, the sent target name and the same full object GUID at cast start.
 -- Track gathering and object-opening casts; other casts stay unassociated.
+-- A secret target (in some instances its GUID and name are secret) stands in with the key the HUD gave it
+-- (frame.secretKey, HUD\Display.lua) and has no name to match, so only an interact-key attempt
+-- associates a cast with it: the interaction, then a supported cast sent within ATTEMPT_WINDOW while the
+-- HUD still shows that target. A click can't be matched to it.
 local ATTEMPT_WINDOW = 1;
 local END_EVENT_GRACE = 0.25; --Food Crate success arrived 50 ms after the advertised end
 local PROFESSION_SPELLS = { ["cursor skin"] = 8613, ["cursor gatherherbs"] = 2368, ["cursor mine"] = 2576,
@@ -28,15 +32,31 @@ local function Accessible(value)
   return value;
 end
 
+-- The target the HUD shows: its GUID, or the key of a secret one.
+local function ShownKey()
+  return frame.lastTarget or (frame.lastSecret and frame.secretKey) or nil;
+end
+
+-- The soft interact target now, by the same keys: a secret GUID counts as the shown secret target.
+local function CurrentKey()
+  local guid = UnitGUID("softinteract");
+  if guid == nil then return nil end
+  if issecretvalue(guid) then return frame.lastSecret and frame.secretKey or nil end
+  return guid;
+end
+
+-- A secret target's name is nil, and a secret answer to UnitIsGameObject lets it through: the cast must
+-- still be a supported spell.
 local function Target()
-  local guid, name = Accessible(UnitGUID("softinteract")), Accessible(UnitName("softinteract"));
+  local guid, name = CurrentKey(), Accessible(UnitName("softinteract"));
   local action = frame.lastAction;
-  if not guid or not name or guid ~= frame.lastTarget then return end
+  if not guid or guid ~= ShownKey() then return end
+  local secret = guid == frame.secretKey;
+  if not name and not secret then return end
   if action == "cursor skin" then return guid, name, action end
-  if (action == "cursor interact" or PROFESSION_SPELLS[action])
-      and UnitIsGameObject and Accessible(UnitIsGameObject("softinteract")) == true then
-    return guid, name, action;
-  end
+  if not (action == "cursor interact" or PROFESSION_SPELLS[action]) or not UnitIsGameObject then return end
+  local object = Accessible(UnitIsGameObject("softinteract"));
+  if object == true or secret and object == nil then return guid, name, action end
 end
 
 local function SupportedSpell(action, id)
@@ -63,8 +83,8 @@ local function Visible()
   end
   -- Looking away mid-cast clears the target: the bar keeps animating while the HUD fades out.
   if UnitGUID("softinteract") == nil and frame.lastTarget == nil then return true end
-  local guid = Accessible(UnitGUID("softinteract"));
-  return not frame.fadingOut and guid == active.objectGUID and frame.lastTarget == active.objectGUID;
+  local key = CurrentKey();
+  return not frame.fadingOut and key ~= nil and key == active.objectGUID and ShownKey() == active.objectGUID;
 end
 
 local function Progress()
@@ -323,7 +343,7 @@ watcher:SetScript("OnEvent", function(_, event, unit, value, spellID, sentSpellI
     -- clicked object but not which one. Match that name to the HUD's target as a best effort, so a
     -- same-named neighbor can receive the bar. Interact-key casts keep their stricter association.
     local db = EnhancedSoftInteractDB;
-    if not previous and db.castBarClicked and db.enabled and guid and not frame.inEditMode
+    if not previous and db.castBarClicked and db.enabled and guid and name and not frame.inEditMode
         and not frame.outOfRange and not frame.requirementText then
       previous = { objectGUID = guid, name = name, action = action, colorKey = frame.colorKey, time = GetTime() };
     end

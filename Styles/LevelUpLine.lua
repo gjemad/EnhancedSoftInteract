@@ -4,6 +4,9 @@ local BAR_TEXTURE = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\LevelUpBar]]
 local FLASH_ATLAS = "AftLevelup-GlowLine";
 ns.styles.Register("levelup", {
   name = function() return ns.L.STYLE_LEVEL_UP_LINE end, shadow = true,
+  -- A secret name's box follows its text (ns.styles.BoxEdge): every line, glow and flash anchors to the
+  -- box's edges.
+  secretFit = true,
   sizes = {
     small = { fontSize = 14, iconSize = 26, keyHeight = 22.75, glyphHeight = 22.75, keyFontSize = 13, inputScale = 0.875, nameMinWidth = 112, nameMaxWidth = 198, hudHeight = 44 },
     normal = { fontSize = 16, iconSize = 30, keyHeight = 26, glyphHeight = 26, keyFontSize = 15.5, inputScale = 1, nameMinWidth = 125, nameMaxWidth = 225, hudHeight = 50 },
@@ -49,23 +52,18 @@ ns.styles.Register("levelup", {
     local scale = ns.styles.Size(db).inputScale;
     local y = -ns.styles.LineY(frame, db, 6.5);
     local function Line(tex, inset, offsetY, height)
-      offsetY = offsetY + height * frame.lineStrokeShift;
       tex:ClearAllPoints();
-      tex:SetPoint("LEFT", frame.box, "LEFT", inset, offsetY);
-      tex:SetPoint("RIGHT", frame.box, "RIGHT", -inset, offsetY);
-      tex:SetHeight(height);
+      ns.styles.SpanEdges(frame, tex, inset, offsetY + height * frame.lineStrokeShift, height);
     end
     Line(frame.lineLow, -5 * scale, -y, 4 * scale);
     Line(frame.lineLowGlow, -5 * scale, -y, 10 * scale);
     Line(frame.lineHigh, 20 * scale, y, 3 * scale);
-    ns.styles.BloomSegment(frame, frame.levelupBloom[1], -5 * scale, frame.boxWidth + 10 * scale, -y);
-    ns.styles.BloomSegment(frame, frame.levelupBloom[2], 20 * scale, frame.boxWidth - 40 * scale, y);
+    ns.styles.BloomEdges(frame, frame.levelupBloom[1], -5 * scale, -y);
+    ns.styles.BloomEdges(frame, frame.levelupBloom[2], 20 * scale, y);
     ns.styles.NameBloom(frame, frame.levelupNameGlow, db);
     if frame.hasLineFlash then
       frame.flash:ClearAllPoints();
-      frame.flash:SetPoint("LEFT", frame.box, "LEFT", -5 * scale, -y);
-      frame.flash:SetPoint("RIGHT", frame.box, "RIGHT", 5 * scale, -y);
-      frame.flash:SetHeight(8 * scale);
+      ns.styles.SpanEdges(frame, frame.flash, -5 * scale, -y, 8 * scale);
     end
   end,
   Paint = function(frame, r, g, b)

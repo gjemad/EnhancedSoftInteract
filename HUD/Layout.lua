@@ -45,7 +45,8 @@ function ns.SetupLayout(hud)
     frame.icon:SetSize(width * scale, height * scale);
     frame.iconCenterY, frame.iconColumnWidth = 0, width; --for the test tools
     frame.icon:ClearAllPoints();
-    frame.icon:SetPoint("CENTER", frame.box, side, Inset(side) + nudgeX, nudgeY);
+    local rel, point, dx = ns.styles.BoxEdge(frame, side);
+    frame.icon:SetPoint("CENTER", rel, point, dx + Inset(side) + nudgeX, nudgeY);
   end
 
   -- cap.shakeX is the key cap's sideways offset while it shakes (HUD\Interaction.lua), so a layout
@@ -54,12 +55,28 @@ function ns.SetupLayout(hud)
     local keySide = EnhancedSoftInteractDB.swapIconAndKey and "LEFT" or "RIGHT";
     AnchorIcon();
     cap:ClearAllPoints();
-    cap:SetPoint("CENTER", frame.box, keySide, Inset(keySide) + (cap.shakeX or 0), 0);
+    local rel, point, dx = ns.styles.BoxEdge(frame, keySide);
+    cap:SetPoint("CENTER", rel, point, dx + Inset(keySide) + (cap.shakeX or 0), 0);
   end
   function hud.SetKeyCapShake(x)
     cap.shakeX = x;
     local keySide = EnhancedSoftInteractDB.swapIconAndKey and "LEFT" or "RIGHT";
-    cap:SetPoint("CENTER", frame.box, keySide, Inset(keySide) + x, 0);
+    local rel, point, dx = ns.styles.BoxEdge(frame, keySide);
+    cap:SetPoint("CENTER", rel, point, dx + Inset(keySide) + x, 0);
+  end
+
+  -- The soft shadow reaches past the box's ends and top and bottom, following its edges for a secret name.
+  local function AnchorShadow()
+    local pad, fit = frame.shadowPadding, frame.secretFit;
+    frame.shadow:ClearAllPoints();
+    if not fit then
+      frame.shadow:SetPoint("TOPLEFT", frame.box, "TOPLEFT", -pad.x, pad.y);
+      frame.shadow:SetPoint("BOTTOMRIGHT", frame.box, "BOTTOMRIGHT", pad.x, -pad.y);
+      return;
+    end
+    local half = ns.styles.Size(EnhancedSoftInteractDB).hudHeight * 0.5;
+    frame.shadow:SetPoint("TOPLEFT", frame.secretRuler, "LEFT", -fit.left - pad.x, half + pad.y);
+    frame.shadow:SetPoint("BOTTOMRIGHT", frame.secretRuler, "RIGHT", fit.right + pad.x, -half - pad.y);
   end
 
   -- The glow behind the icon is GLOW_W x GLOW_H icon sizes in range and shrinks to GLOW_OUT_OF_RANGE_SCALE
@@ -192,9 +209,16 @@ function ns.SetupLayout(hud)
   -- secret width, so its column takes SECRET_NAME_SCALE of nameMaxWidth and its font always takes
   -- SECRET_FONT_SCALE. A faint crossed-out eye at the column's right end marks it. The name can't be
   -- measured, so the eye stays there, and the name gives up the same room on both sides to stay centered.
+  -- In a style with secretFit, a secret name keeps its full font and isn't cut short: an invisible copy of
+  -- it (frame.secretRuler), centered on the column, gets its width from the game, and the box's visible
+  -- edges (the icon, the key, the shadow and the style's lines, through ns.styles.BoxEdge) anchor to it,
+  -- SECRET_FIT_ROOM past each end, with the eye in the room on the right. The cast bar, status line and
+  -- objectives keep the numeric column, centered under the name. It has no minimum width.
   local NAME_FONT_STEPS = { 0.95, 0.9, 0.85 };
   local SECRET_NAME_SCALE, SECRET_FONT_SCALE = 0.67, 0.9;
   local SECRET_ICON_W, SECRET_ICON_H, SECRET_ICON_INSET, SECRET_NAME_ROOM = 16, 13.25, 9.5, 18; --at font size 17.6
+  -- The room past each end of a fitted secret name, wider than SECRET_NAME_ROOM, so the eye clears the text.
+  local SECRET_FIT_ROOM = 24;
   local function UpdateLayout(animate)
     local db = EnhancedSoftInteractDB;
     local minName = ns.styles.NameMinWidth(db);
@@ -227,7 +251,8 @@ function ns.SetupLayout(hud)
       nameWidth, nameTextWidth = FitWidth(frame.sampleName or frame.shownName or "",
         ns.styles.Size(db).fontSize, minName);
     end
-    local nameFontScale = nameTextWidth and 1 or SECRET_FONT_SCALE;
+    local fit = nameTextWidth == nil and style.secretFit == true;
+    local nameFontScale = (nameTextWidth or fit) and 1 or SECRET_FONT_SCALE;
     if nameTextWidth and math.ceil(nameTextWidth) + 1 > maxName then
       local fullWidth = nameTextWidth;
       for _, scale in ipairs(NAME_FONT_STEPS) do
@@ -280,15 +305,32 @@ function ns.SetupLayout(hud)
     frame.name:ClearAllPoints();
     frame.name:SetFont(ns.styles.Font(db), ns.styles.Size(db).fontSize * nameFontScale, ns.styles.FontFlags());
     local secretName = nameTextWidth == nil;
-    local labelWidth = secretName and nameWidth - 2 * secretRoom or nameWidth;
+    local labelWidth = fit and 0 or secretName and nameWidth - 2 * secretRoom or nameWidth; --0: as wide as its text
     frame.name:SetWidth(labelWidth);
+    frame.secretRuler:ClearAllPoints();
+    if fit then
+      frame.secretRuler:SetFont(ns.styles.Font(db), ns.styles.Size(db).fontSize, ns.styles.FontFlags());
+      frame.secretRuler:SetText(frame.sampleName or frame.shownName);
+      frame.secretRuler:SetPoint("CENTER", frame.box, "LEFT", edgeLeft + left + nameWidth * 0.5, 0);
+      local room = SECRET_FIT_ROOM * skillUnit;
+      frame.secretFit = { left = room + left + edgeLeft, right = room + right + edgeRight, room = room };
+    else
+      frame.secretRuler:SetText("");
+      frame.secretRuler:SetPoint("CENTER", frame.box, "CENTER");
+      frame.secretFit = nil;
+    end
     frame.secretIcon:SetShown(secretName);
     if secretName then
       frame.secretIcon:SetAtlas("transmog-icon-hidden");
       frame.secretIcon:SetSize(SECRET_ICON_W * skillUnit, SECRET_ICON_H * skillUnit);
       frame.secretIcon:ClearAllPoints();
-      frame.secretIcon:SetPoint("CENTER", frame.box, "LEFT",
-        edgeLeft + left + nameWidth - SECRET_ICON_INSET * skillUnit, ns.styles.NameOffset(frame, db, 0));
+      if fit then
+        frame.secretIcon:SetPoint("CENTER", frame.secretRuler, "RIGHT",
+          frame.secretFit.room - SECRET_ICON_INSET * skillUnit, ns.styles.NameOffset(frame, db, 0));
+      else
+        frame.secretIcon:SetPoint("CENTER", frame.box, "LEFT",
+          edgeLeft + left + nameWidth - SECRET_ICON_INSET * skillUnit, ns.styles.NameOffset(frame, db, 0));
+      end
     end
     frame.skillTextWidth = skillAtlas and math.min(nameTextWidth, nameWidth) or nil;
     frame.skillGap, frame.skillIconWidth = SKILL_GAP * skillUnit, SKILL_W * SKILL_SCALE * skillUnit;
@@ -327,6 +369,7 @@ function ns.SetupLayout(hud)
     frame.box:SetPoint("CENTER", frame, "CENTER", frame.boxOffsetX, 0);
     StyleName(animate);
     SetIconSide(); --center the artwork in its reserved side cells
+    AnchorShadow();
     ns.styles.Layout(frame);
     ns.CastBar.Layout(frame);
     hud.UpdateObjective(); --after the cast bar, whose timer it slides under

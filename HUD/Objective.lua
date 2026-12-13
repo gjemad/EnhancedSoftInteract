@@ -391,8 +391,11 @@ function ns.SetupObjective(hud)
       -- One pixel overlaps the HUD panel's edge, so the two share that border.
       local panelHeight = height + pixel;
       local panelTop = above and plateTop + height or plateTop - h + pixel;
+      -- A fitted secret name's panel follows its edges (ns.styles.Rect), so this one does too.
       local function Rect(texture, rx, ry, rw, rh)
+        frame.fitRects = frame.secretFit ~= nil;
         ns.styles.Rect(texture, frame.box, rx, ry, math.max(rw, pixel), math.max(rh, pixel));
+        frame.fitRects = nil;
       end
       Rect(panel, x, panelTop, w, panelHeight);
       panel:SetVertexColor(backdrop[1], backdrop[2], backdrop[3], (backdrop[4] or 1) * alpha);
@@ -607,8 +610,9 @@ function ns.SetupObjective(hud)
     Paint(0, now);
   end
 
-  -- After the target goes (looted, most often), the quests it showed still follow the quest log, so a
-  -- finished objective animates during the HUD's fade-out wait.
+  -- The quests the HUD shows follow the quest log on its own event. While a cast outcome plays the core
+  -- holds target updates back, so without this the counts would only change once the tracker has slid back
+  -- up; after the target goes (looted, most often) a finished objective still animates during the fade-out wait.
   local watcher = CreateFrame("Frame");
   watcher:RegisterEvent("QUEST_LOG_UPDATE");
   watcher:RegisterEvent("LOOT_READY");
@@ -618,7 +622,7 @@ function ns.SetupObjective(hud)
       if frame.quests and frame:IsShown() and not frame.sampleName then lootAt = Now(); end
       return;
     end
-    if frame.lastTarget or frame.sampleName or not frame.quests or not frame:IsShown() then return end
+    if frame.sampleName or not frame.quests or not frame:IsShown() then return end
     for _, quest in ipairs(frame.quests) do
       for _, objective in ipairs(quest.objectives) do
         if ns.FollowQuestLog then ns.FollowQuestLog(objective); end

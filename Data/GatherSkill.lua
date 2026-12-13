@@ -235,6 +235,7 @@ ns.gatherSkill = {
       [439778] = { era = 245, forever = 245 }, --Starsilver Vein
       [439815] = { era = 245, forever = 245 }, --Greater Moonstone Formation
       [562111] = { forever = 1 }, --Poor Copper Vein
+      [566779] = { forever = 300 }, --Heavy Thorium Vein
     },
     names = {
       ["Adamantite Deposit"] = { tbc = 325, mop = 325 },
@@ -250,6 +251,7 @@ ns.gatherSkill = {
       ["Gold Vein"] = { era = 155, forever = 155, tbc = 155, mop = 115 },
       ["Greater Moonstone Formation"] = { era = 245, forever = 245 },
       ["Hakkari Thorium Vein"] = { era = 275, forever = 275, tbc = 275, mop = 215 },
+      ["Heavy Thorium Vein"] = { forever = 300 },
       ["Incendicite Mineral Vein"] = { era = 65, forever = 65, tbc = 65, mop = 50 },
       ["Indurium Mineral Vein"] = { era = 150, forever = 150, tbc = 150, mop = 150 },
       ["Iron Deposit"] = { era = 125, forever = 125, tbc = 125, mop = 100 },

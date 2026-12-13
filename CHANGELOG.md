@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.5-alpha (2026-12-13)
+
+### Improvements
+
+- The HUD now shows the full name of targets whose names the game hides, such as some objects in Stratholme, and fits itself and the cast bar to the name.
+
+### Changes
+
+- The Targeting options moved to the General page, which is now named Interaction.
+
+### Bug fixes
+
+- Fixed an issue where the cast bar didn't appear for objects whose names the game hides, such as the Stratholme Supply Crate.
+- Fixed an issue where quest objective counts only updated after a cast finished.
+- Fixed an issue where the HUD said "Move closer" at Heavy Thorium Veins.
+
 ## 0.7.4-alpha (2026-12-10)
 
 ### Features

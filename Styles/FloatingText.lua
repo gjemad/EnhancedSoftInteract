@@ -1,5 +1,6 @@
 local _, ns = ...;
 ns.styles.Register("floating", { name = function() return ns.L.STYLE_PLAIN_TEXT end, shadow = true,
+  secretFit = true, --a secret name's shadow, icon and key follow its text (ns.styles.BoxEdge)
   sizes = {
     small = { fontSize = 14, iconSize = 24, keyHeight = 22.75, glyphHeight = 22.75, keyFontSize = 12.5, inputScale = 0.875, nameMinWidth = 106, nameMaxWidth = 198, hudHeight = 40 },
     normal = { fontSize = 16, iconSize = 28, keyHeight = 26, glyphHeight = 26, keyFontSize = 14.5, inputScale = 1, nameMinWidth = 125, nameMaxWidth = 225, hudHeight = 46 },

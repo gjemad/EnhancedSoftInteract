@@ -5,11 +5,125 @@ local WHITE = [[Interface\Buttons\WHITE8X8]];
 local MEDIA = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\]];
 local PARTS = { "backing1", "backing2", "track1", "track2", "fill1", "fill2", "end1", "end2" };
 
+-- A secret name's cast bar follows its text (frame.secretFit). The game sizes the text and addon code can't
+-- read that width, so a point along the bar can't be given as an offset. Each holder has a span frame
+-- (fitSpan) from the bar's fitted start to its fitted end: an end inside the name column sits on the text's
+-- end (frame.secretRuler), and one outside it (Elv's square dividers, a bar from the icon or along the
+-- whole line) keeps its distance from the box's fitted edge, as the icon and key do (ns.styles.BoxEdge). A
+-- point along the bar anchors to the end of an invisible StatusBar's fill over that span, its value the
+-- point's share of the bar. A point outside the bar runs evenly from the bar's fitted end to the box's
+-- fitted edge, and past the edge keeps its distance from it. The StatusBars are made with the HUD, each
+-- region taking its own the first time it needs one.
+local function CreateFitPool(parent, count)
+  local pool = { used = 0 };
+  for i = 1, count do
+    local anchor = CreateFrame("StatusBar", nil, parent);
+    anchor:SetStatusBarTexture(WHITE);
+    anchor:SetStatusBarColor(0, 0, 0, 0);
+    anchor:SetMinMaxValues(0, 1);
+    anchor:SetHeight(1);
+    pool[i] = anchor;
+  end
+  return pool;
+end
+
+-- The StatusBar for region's slot, taken from the pool the first time and laid over the span in use.
+local function SlotAnchor(pool, region, slot)
+  region.fitAnchors = region.fitAnchors or {};
+  local key = pool[1] and pool[1]:GetParent() or pool;
+  region.fitAnchors[key] = region.fitAnchors[key] or {};
+  local anchor = region.fitAnchors[key][slot];
+  if not anchor and pool.used < #pool then
+    pool.used = pool.used + 1;
+    anchor = pool[pool.used];
+    region.fitAnchors[key][slot] = anchor;
+  end
+  local span = pool.holder.fitSpan;
+  if anchor and anchor.span ~= span then
+    anchor:ClearAllPoints();
+    anchor:SetPoint("LEFT", span, "LEFT");
+    anchor:SetPoint("RIGHT", span, "RIGHT");
+    anchor.span = span;
+  end
+  return anchor;
+end
+
+-- Lays the holder's span over its bar's fitted ends (FitAnchor's comment).
+local function FitSpan(frame, holder)
+  local fit, ruler = frame.secretFit, frame.secretRuler;
+  local left, right = holder.left, holder.left + holder.width;
+  local columnLeft, columnRight = frame.nameLeft, frame.nameLeft + frame.nameWidth;
+  holder.fitLeft = left >= columnLeft and 0 or left - fit.left;
+  holder.fitRight = right <= columnRight and 0 or right - frame.boxWidth + fit.right;
+  holder.fitSpan:ClearAllPoints();
+  holder.fitSpan:SetPoint("LEFT", ruler, "LEFT", holder.fitLeft, 0);
+  holder.fitSpan:SetPoint("RIGHT", ruler, "RIGHT", holder.fitRight, 0);
+end
+
+-- The region, point and offset that box x (from the box's left edge) has on a fitted name.
+local function FitAnchor(frame, pool, region, slot, x)
+  local fit, ruler, holder = frame.secretFit, frame.secretRuler, pool.holder;
+  local left, right = holder.left, holder.left + holder.width;
+  if x < left then
+    if x < 0 or left <= 0 then return ruler, "LEFT", left <= 0 and holder.fitLeft + x - left or x - fit.left end
+    return ruler, "LEFT", -fit.left + (holder.fitLeft + fit.left) * x / left;
+  end
+  if x > right then
+    local box = frame.boxWidth;
+    if x > box or right >= box then return ruler, "RIGHT", right >= box and holder.fitRight + x - right or x - box + fit.right end
+    return ruler, "RIGHT", fit.right + (holder.fitRight - fit.right) * (box - x) / (box - right);
+  end
+  local share = (x - left) / holder.width;
+  if share <= 0 then return holder.fitSpan, "LEFT", 0 end
+  if share >= 1 then return holder.fitSpan, "RIGHT", 0 end
+  local anchor = SlotAnchor(pool, region, slot);
+  if not anchor then return holder.fitSpan, "CENTER", 0 end
+  anchor:SetValue(share);
+  return anchor:GetStatusBarTexture(), "RIGHT", 0;
+end
+
+-- The holder's anchors while its bar follows a fitted name, else nil.
+local function FitPool(holder)
+  return holder.fit and holder.fitPool or nil;
+end
+
+-- Anchors region's point to box x, y, through the pool on a fitted name.
+local function PointAt(frame, pool, region, point, x, y, slot)
+  if not (pool and frame.secretFit) then region:SetPoint(point, frame.box, "LEFT", x, y); return end
+  local target, side, offset = FitAnchor(frame, pool, region, slot or 1, x);
+  region:SetPoint(point, target, side, offset, y);
+end
+
+-- Places a region over [left, left + width] at y. On a fitted name both ends follow the name, unless
+-- keepSize keeps a small region's own width around its fitted center.
+local function SpanAt(frame, pool, region, left, width, y, height, keepSize)
+  region:ClearAllPoints();
+  if pool and frame.secretFit and not keepSize then
+    PointAt(frame, pool, region, "LEFT", left, y, 1);
+    PointAt(frame, pool, region, "RIGHT", left + width, y, 2);
+    region:SetHeight(height);
+    return;
+  end
+  PointAt(frame, pool, region, keepSize and "CENTER" or "LEFT", keepSize and left + width * 0.5 or left, y, 1);
+  region:SetSize(width, height);
+end
+
+-- Places a light or effect centered on x, y. A wide one stretches with a fitted name, so glows along the
+-- bar still reach past its ends; a narrow one keeps its size.
+local FIT_STRETCH = 50;
+local function BoxAt(frame, pool, region, x, y, width, height, scale)
+  SpanAt(frame, pool, region, x - width * 0.5, width, y, height, width < FIT_STRETCH * (scale or 1));
+end
+
 -- Castbars use the cached name column, never measurements of a secret-anchored region.
-local function CreateHolder(frame)
+local function CreateHolder(frame, fitAnchors)
   local holder = CreateFrame("Frame", nil, frame);
   holder:SetAllPoints(frame);
   holder:SetFrameLevel(frame:GetFrameLevel() + 1);
+  holder.fitPool = CreateFitPool(holder, fitAnchors);
+  holder.fitPool.holder = holder;
+  holder.fitSpan = CreateFrame("Frame", nil, holder);
+  holder.fitSpan:SetHeight(1);
   for _, name in ipairs(PARTS) do
     local layer = name:match("^backing") and "BACKGROUND" or "ARTWORK";
     -- Fills and markers draw above a track that can cover them (a line fill's interruption).
@@ -76,6 +190,9 @@ local function CreateTimer(frame)
   timer.text = timer:CreateFontString(nil, "OVERLAY", _G.Game17Font_Shadow and "Game17Font_Shadow" or "GameFontHighlightLarge");
   timer.text:SetWordWrap(false);
   timer.baseShadow = { timer.text:GetShadowOffset() };
+  -- On a fitted name the text follows the fill tip (FitAnchor), so its own width could read back secret.
+  timer.measure = ns.CreateMeasure();
+  timer.fitPool = CreateFitPool(timer, 1);
   timer:Hide();
   frame.castTimer = timer;
   -- An outcome's timer ends with its overlay, however the overlay is hidden.
@@ -85,9 +202,9 @@ local function CreateTimer(frame)
 end
 
 function bar.Create(frame)
-  local holder = CreateHolder(frame);
+  local holder = CreateHolder(frame, 40);
   frame.castBar = holder;
-  frame.castFinish = CreateHolder(frame);
+  frame.castFinish = CreateHolder(frame, 64);
   CreateTimer(frame);
   bar.CreatePreviewDriver(frame);
   frame:HookScript("OnHide", function()
@@ -117,6 +234,7 @@ local function TimerFont(frame)
   local size, recipe = ns.styles.Size(db), TimerRecipe();
   timer.size = recipe.FontSize and recipe.FontSize(size) or size.fontSize * TIMER_TEXT_SCALE;
   timer.text:SetFont(ns.styles.Font(db), timer.size, ns.styles.FontFlags());
+  timer.measure:SetFont(ns.styles.Font(db), timer.size, ns.styles.FontFlags());
   if ns.styles.Get().noTextShadow then timer.text:SetShadowOffset(0, 0);
   else timer.text:SetShadowOffset(unpack(timer.baseShadow)); end
 end
@@ -132,7 +250,8 @@ local function PaintTimer(frame, holder, alpha, drop, r, g, b, flash)
   else
     timer.cover:Hide();
     text:ClearAllPoints();
-    text:SetPoint("CENTER", frame.box, "LEFT", holder.left + holder.width * holder.progress,
+    timer.fitPool.holder = holder; --the bar it follows
+    PointAt(frame, holder.fit and timer.fitPool, text, "CENTER", holder.left + holder.width * holder.progress,
       holder.y - timer.size * 0.5 - TIMER_GAP * holder.scale - drop);
   end
   text:SetTextColor(r, g, b);
@@ -141,7 +260,8 @@ local function PaintTimer(frame, holder, alpha, drop, r, g, b, flash)
     local strength = 0.6 * flash;
     timer.glow:ClearAllPoints();
     timer.glow:SetPoint("CENTER", text, "CENTER");
-    timer.glow:SetSize(text:GetStringWidth() + 18 * holder.scale, timer.size + 10 * holder.scale);
+    timer.measure:SetText(timer.shown or "0.0");
+    timer.glow:SetSize(timer.measure:GetStringWidth() + 18 * holder.scale, timer.size + 10 * holder.scale);
     timer.glow:SetVertexColor((holder.sourceRed or 0) * strength, (holder.sourceGreen or 0) * strength,
       (holder.sourceBlue or 0) * strength, 1);
     timer.glow:Show();
@@ -186,7 +306,12 @@ local function PaintTip(frame, holder)
     light:SetTexture(WHITE);
     -- Kept inside the bar's ends, which can touch a border (Elv's docked bar).
     local left = math.max(holder.left, math.min(tip - pixel, holder.left + holder.width - pixel * 2));
-    ns.styles.Get().PlaceCast(frame, light, left, pixel * 2, holder.height, holder.y);
+    if FitPool(holder) then
+      ns.styles.Snap(light, true);
+      SpanAt(frame, FitPool(holder), light, left, pixel * 2, holder.y, holder.height, true);
+    else
+      ns.styles.Get().PlaceCast(frame, light, left, pixel * 2, holder.height, holder.y);
+    end
     light:SetVertexColor(0.9, 0.9, 0.9, 0.6);
     light:Show();
     return;
@@ -202,9 +327,7 @@ local function PaintTip(frame, holder)
   local function Light(name, x, y, width, height, alpha, pale, texture)
     local light = holder.lights[name];
     light:SetTexture(texture or (MEDIA .. "SoftGlow"));
-    light:ClearAllPoints();
-    light:SetPoint("CENTER", frame.box, "LEFT", x, y);
-    light:SetSize(math.max(0.01, width * scale), math.max(0.01, height * scale));
+    BoxAt(frame, FitPool(holder), light, x, y, math.max(0.01, width * scale), math.max(0.01, height * scale), scale);
     light:SetVertexColor(pale and (0.82 + 0.18 * r) or r,
       pale and (0.82 + 0.18 * g) or g, pale and (0.82 + 0.18 * b) or b, alpha);
     light:SetShown(alpha > 0);
@@ -294,9 +417,7 @@ local function PaintReveal(frame, holder)
     reveal.file = config.atlas;
   end
   reveal:SetDesaturated(true); --the artwork's gold gives way to the object color
-  reveal:ClearAllPoints();
-  reveal:SetPoint("LEFT", frame.box, "LEFT", holder.left, holder.y);
-  reveal:SetSize(width, config.height * holder.scale);
+  SpanAt(frame, FitPool(holder), reveal, holder.left, width, holder.y, config.height * holder.scale);
   reveal:SetVertexColor(holder.red or 0, holder.green or 0, holder.blue or 0, config.strength);
   reveal:Show();
 end
@@ -330,18 +451,15 @@ local function PlaceLineFill(frame, holder, fill, left, width)
   fill:SetTexCoord(l + (r - l) * (left - lineLeft) / lineWidth, l + (r - l) * (left + width - lineLeft) / lineWidth, t, b);
   local height = 4 * holder.scale;
   ns.styles.Snap(fill, true);
-  fill:ClearAllPoints();
-  fill:SetPoint("LEFT", frame.box, "LEFT", left, holder.y + height * (frame.lineStrokeShift or 0));
-  fill:SetSize(width, height);
+  SpanAt(frame, FitPool(holder), fill, left, width, holder.y + height * (frame.lineStrokeShift or 0), height);
 end
 
-local function Place(frame, texture, left, width, height, holder)
+-- keepSize keeps a marker's own width on a fitted name.
+local function Place(frame, texture, left, width, height, holder, keepSize)
   local style = ns.styles.Get();
-  if style.PlaceCast then style.PlaceCast(frame, texture, left, width, height, holder.y); return end
+  if style.PlaceCast and not FitPool(holder) then style.PlaceCast(frame, texture, left, width, height, holder.y); return end
   ns.styles.Snap(texture, true);
-  texture:ClearAllPoints();
-  texture:SetPoint("LEFT", frame.box, "LEFT", left, holder.y);
-  texture:SetSize(width, height);
+  SpanAt(frame, FitPool(holder), texture, left, width, holder.y, height, keepSize);
 end
 
 -- Places a line-filled style's part over [left, left + width] of the bar, hidden when empty.
@@ -363,7 +481,8 @@ function bar.SetProgress(frame, progress, holder)
   local secondLeft = half + (holder.split and holder.gap or 0);
   local filled = math.min(firstWidth, tip);
   if filled > 0 then
-    holder.fill1:SetWidth(filled);
+    if FitPool(holder) then Place(frame, holder.fill1, holder.left, filled, holder.height, holder);
+    else holder.fill1:SetWidth(filled); end
     holder.fill1:Show();
   else
     holder.fill1:Hide();
@@ -371,7 +490,8 @@ function bar.SetProgress(frame, progress, holder)
   local first = filled;
   filled = (holder.split or holder.centerBright) and math.max(0, tip - secondLeft) or 0;
   if filled > 0 then
-    holder.fill2:SetWidth(filled);
+    if FitPool(holder) then Place(frame, holder.fill2, holder.left + secondLeft, filled, holder.height, holder);
+    else holder.fill2:SetWidth(filled); end
     holder.fill2:Show();
   else
     holder.fill2:Hide();
@@ -411,6 +531,7 @@ function bar.Layout(frame, holder)
   holder.endDim = config.endDim;
   holder.gap = 5 * size.inputScale;
   holder.pixel = config.pixel and style.Pixel(frame) or nil;
+  holder.fit = frame.secretFit ~= nil or nil;
   -- The bar spans the name column, or the style's own span (Elv, docked to its squares). An instant
   -- outcome has no markers to end on, so it spans the style's whole line where that is longer (Level-Up).
   -- Extend Cast Bar starts a normal bar at the interaction icon's left edge, or where the line starts
@@ -426,6 +547,7 @@ function bar.Layout(frame, holder)
       holder.width = right - holder.left;
     end
   end
+  if holder.fit then FitSpan(frame, holder); end
   -- Share the idle line or selected key baseline, including the style's text clearance.
   -- Only an outcome overlay sets yOffset, for an interrupted bar that sinks away.
   -- A style with CastY places its bar itself (Plain Text, on the button's lower border).
@@ -475,8 +597,8 @@ function bar.Layout(frame, holder)
   local endHeight = holder.pixel and holder.pixel * (config.endPixels or 4) or (config.endHeight or bar.END_HEIGHT) * size.inputScale;
   -- A style can center its markers on its line's pixel row (Runic).
   local function Marker(texture, left)
-    if style.PlaceMarker then style.PlaceMarker(frame, texture, left, endWidth, endHeight, holder.y);
-    else Place(frame, texture, left, endWidth, endHeight, holder); end
+    if style.PlaceMarker and not FitPool(holder) then style.PlaceMarker(frame, texture, left, endWidth, endHeight, holder.y);
+    else Place(frame, texture, left, endWidth, endHeight, holder, true); end
   end
   -- A pixel bar (Elv) keeps its markers inside its ends, clear of the borders it docks to.
   local inside = holder.pixel and endWidth * 0.5 or 0;
@@ -485,10 +607,10 @@ function bar.Layout(frame, holder)
   holder.end1:SetShown(not holder.instant);
   holder.end2:SetShown(not holder.instant);
   holder.runeGlow:ClearAllPoints();
-  holder.runeGlow:SetPoint("CENTER", frame.box, "LEFT", holder.left + half, holder.y);
+  PointAt(frame, FitPool(holder), holder.runeGlow, "CENTER", holder.left + half, holder.y);
   holder.runeGlow:SetSize(16 * size.inputScale, 14 * size.inputScale);
   holder.runeCore:ClearAllPoints();
-  holder.runeCore:SetPoint("CENTER", frame.box, "LEFT", holder.left + half, holder.y);
+  PointAt(frame, FitPool(holder), holder.runeCore, "CENTER", holder.left + half, holder.y);
   holder.runeCore:SetSize(6 * size.inputScale, 6 * size.inputScale);
   bar.Paint(frame, holder.sourceRed or 0, holder.sourceGreen or 0, holder.sourceBlue or 0, holder);
   bar.SetProgress(frame, holder.progress, holder);
@@ -588,9 +710,7 @@ local function Effect(frame, holder, kind, x, y, width, height, r, g, b, strengt
     end
   end
   fx:SetBlendMode(blend or "ADD");
-  fx:ClearAllPoints();
-  fx:SetPoint("CENTER", frame.box, "LEFT", x, y);
-  fx:SetSize(width, height);
+  BoxAt(frame, FitPool(holder), fx, x, y, width, height, holder.scale);
   -- In game a texture keeps its last SetGradient and multiplies it with the vertex color, so a texture
   -- reused after a wave half drops its gradient first.
   if fx.wave then fx:SetGradient("HORIZONTAL", CreateColor(1, 1, 1, 1), CreateColor(1, 1, 1, 1)); end

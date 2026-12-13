@@ -55,6 +55,7 @@ function ns.SetupDisplay(hud)
   -- Shows a resolved target: the soft interact target, or a Pick Pocket target (Feat\PickPocket.lua).
   -- recheck is a range watcher check of the target already shown, which for a secret GUID (no knownTarget)
   -- is the only way to know it is the same one.
+  local secretCount = 0;
   local function ApplyTarget(target, recheck)
     frame.targetState = target;
     frame.iconSource, frame.iconFromFileID = target.iconSource, target.iconFromFileID;
@@ -95,6 +96,10 @@ function ns.SetupDisplay(hud)
     local switched = visible and (action ~= frame.lastAction or not sameTarget);
     frame.lastTarget, frame.lastSignature, frame.lastAction = knownTarget, signature, action;
     frame.lastSecret = knownTarget == nil;
+    -- A secret target has no GUID to tell it by, so each one the HUD starts showing gets its own key for as
+    -- long as it shows (Feat\InteractionCast.lua ties a cast to it).
+    if knownTarget == nil and not sameTarget then secretCount = secretCount + 1; end
+    frame.secretKey = knownTarget == nil and ("secret:" .. secretCount) or nil;
 
     -- A visible HUD dims or brightens with its status transition. A short fade-in time
     -- would otherwise drop it from 1 to 0.75 in about 0.02 seconds while the colors still blend.

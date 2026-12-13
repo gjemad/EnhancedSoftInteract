@@ -58,6 +58,7 @@ local function CreateHUD(frame)
   -- nothing itself.
   frame.box = frame:CreateTexture(nil, "BACKGROUND");
   frame.box:SetPoint("CENTER"); --layout keeps the name column centered on the HUD
+  frame.box.owner = frame; --ns.styles.Rect finds the HUD from its target
   frame.shadow = frame:CreateTexture(nil, "BACKGROUND", nil, -1);
   frame.shadow:SetTexture(SHADOW); --HUD\Appearance.lua sets its strength and shows it for styles with a shadow
   frame.iconGlow = frame:CreateTexture(nil, "BACKGROUND", nil, 1);
@@ -94,6 +95,11 @@ local function CreateHUD(frame)
   frame.secretIcon = frame.nameHolder:CreateTexture(nil, "ARTWORK"); --a faint crossed-out eye for a secret name
   frame.secretIcon:SetAlpha(0.5);
   frame.secretIcon:Hide();
+  -- An invisible copy of a secret name, sized by the game to its text, that the HUD's edges anchor to
+  -- (HUD\Layout.lua), since addon code can't read a secret name's width.
+  frame.secretRuler = frame.nameHolder:CreateFontString(nil, "ARTWORK", NAME_FONT);
+  frame.secretRuler:SetWordWrap(false);
+  frame.secretRuler:SetAlpha(0);
   frame.requirement = frame:CreateFontString(nil, "ARTWORK", NAME_FONT);
   frame.requirement:SetWordWrap(false);
   frame.requirement:SetJustifyH("CENTER");
@@ -107,6 +113,7 @@ local function CreateHUD(frame)
   ns.CastBar.Create(frame);
 
   -- The interact flash covers the box and 20 units past its ends. The icon glow follows the icon.
+  frame.shadowPadding = SHADOW_PADDING; --HUD\Layout.lua anchors the shadow again for a secret name
   frame.shadow:SetPoint("TOPLEFT", frame.box, "TOPLEFT", -SHADOW_PADDING.x, SHADOW_PADDING.y);
   frame.shadow:SetPoint("BOTTOMRIGHT", frame.box, "BOTTOMRIGHT", SHADOW_PADDING.x, -SHADOW_PADDING.y);
   frame.flash:SetPoint("TOPLEFT", frame.box, "TOPLEFT", -20, 0);

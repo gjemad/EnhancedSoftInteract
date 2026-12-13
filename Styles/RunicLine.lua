@@ -1,6 +1,9 @@
 local ADDON_NAME, ns = ...;
 local DIAMOND = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\RunicDiamond]];
 ns.styles.Register("runic", {
+  -- A secret name's line, ticks and glows follow its text (ns.styles.Rect while frame.fitRects is set), and
+  -- so does the cast bar (Helpers\CastBar.lua).
+  secretFit = true,
   name = function() return ns.L.STYLE_RUNIC_LINE end, underline = true, shadow = true,
   sizes = {
     small = { fontSize = 14, iconSize = 24, keyHeight = 22.75, glyphHeight = 22.75, keyFontSize = 12.5, inputScale = 0.875, nameMinWidth = 112, nameMaxWidth = 198, hudHeight = 42 },

@@ -68,11 +68,11 @@ function ns.BuildSettings()
   end
   local function KeyHidden() return not db.showKey end
 
-  Page("general", L.SECTION_GENERAL);
+  Page("interaction", L.SECTION_INTERACTION);
 
-  -- After Enabled, the Interact Key section has the binding, the Always options from Feat\Persistence.lua, which
+  -- The Interact Key section has the binding, the Always options from Feat\Persistence.lua, which
   -- keep the game's settings at the values the HUD needs, and the game's sound cue; the Soft Interact Key
-  -- section has that key and how it acts.
+  -- section has that key and how it acts; the Targeting section has the game's interaction range and arc.
   local kept = {};
   for _, entry in ipairs(ns.keptSettings) do kept[entry.option] = entry; end
   local function Kept(key)
@@ -130,6 +130,34 @@ function ns.BuildSettings()
     desc = L.OPTION_SOFT_INTERACT_MOVING_DESC, disabled = NoSoftKey,
     get = function() return db.softInteractWhileMoving end,
     set = function(_, value) db.softInteractWhileMoving = value; ns.UpdateSoftInteractKey(); end });
+
+  -- The game's soft interact range and arc, which Feat\Targeting.lua owns.
+  local function TargetingUnavailable() return not ns.TargetingAvailable() end
+  local function Yards(value) return L.VALUE_YARDS:format(value) end
+
+  Section(L.SECTION_TARGETING, TargetingUnavailable);
+  Slider(L.OPTION_INTERACT_RANGE, "interactRange", {
+    desc = L.OPTION_INTERACT_RANGE_DESC,
+    formatter = Yards, onChange = ns.UpdateTargeting, hidden = TargetingUnavailable,
+    locked = ns.ForeverLootSparklesOwnsTargeting });
+  Add({ kind = kind.Dropdown, name = L.OPTION_INTERACT_ARC, default = DEFAULTS.interactArc,
+    desc = L.OPTION_INTERACT_ARC_DESC,
+    hidden = TargetingUnavailable, locked = ns.ForeverLootSparklesOwnsTargeting,
+    values = function() return {
+      {text = L.VALUE_ARC_STRAIGHT_AHEAD, value = 0, icon = MEDIA .. "ArcStraightAhead"},
+      {text = L.VALUE_ARC_NARROW, value = 1, icon = MEDIA .. "ArcNarrow"},
+      {text = L.VALUE_ARC_WIDE, value = 2, icon = MEDIA .. "ArcWide"},
+      {text = L.VALUE_ARC_DYNAMIC, value = ns.DYNAMIC_ARC, icon = MEDIA .. "ArcDynamic"},
+    } end,
+    get = function() return db.interactArc end,
+    set = function(_, value) db.interactArc = value; ns.ResetDynamicArc(); ns.UpdateTargeting(); end });
+  -- While Dynamic is chosen, a section with its settings (Feat\DynamicArc.lua).
+  local function NotDynamic() return TargetingUnavailable() or db.interactArc ~= ns.DYNAMIC_ARC end
+  Section(L.ARC_TITLE, NotDynamic);
+  for _, setting in ipairs(ns.DynamicArcSettings()) do
+    setting.kind, setting.hidden, setting.locked = kind.Slider, NotDynamic, ns.ForeverLootSparklesOwnsTargeting;
+    Add(setting);
+  end
 
   Page("appearance", L.SECTION_APPEARANCE);
   Add({ kind = kind.Dropdown, name = L.OPTION_STYLE, default = DEFAULTS.hudStyle,
@@ -275,34 +303,6 @@ function ns.BuildSettings()
   Checkbox(L.OPTION_CAST_CLICKED, "castBarClicked", {
     desc = L.OPTION_CAST_CLICKED_DESC,
     disabled = CastBarOff, indent = 1 });
-
-  -- The game's soft interact range and arc, which Feat\Targeting.lua owns.
-  local function TargetingUnavailable() return not ns.TargetingAvailable() end
-  local function Yards(value) return L.VALUE_YARDS:format(value) end
-
-  Page("targeting", L.SECTION_TARGETING);
-  Slider(L.OPTION_INTERACT_RANGE, "interactRange", {
-    desc = L.OPTION_INTERACT_RANGE_DESC,
-    formatter = Yards, onChange = ns.UpdateTargeting, hidden = TargetingUnavailable,
-    locked = ns.ForeverLootSparklesOwnsTargeting });
-  Add({ kind = kind.Dropdown, name = L.OPTION_INTERACT_ARC, default = DEFAULTS.interactArc,
-    desc = L.OPTION_INTERACT_ARC_DESC,
-    hidden = TargetingUnavailable, locked = ns.ForeverLootSparklesOwnsTargeting,
-    values = function() return {
-      {text = L.VALUE_ARC_STRAIGHT_AHEAD, value = 0, icon = MEDIA .. "ArcStraightAhead"},
-      {text = L.VALUE_ARC_NARROW, value = 1, icon = MEDIA .. "ArcNarrow"},
-      {text = L.VALUE_ARC_WIDE, value = 2, icon = MEDIA .. "ArcWide"},
-      {text = L.VALUE_ARC_DYNAMIC, value = ns.DYNAMIC_ARC, icon = MEDIA .. "ArcDynamic"},
-    } end,
-    get = function() return db.interactArc end,
-    set = function(_, value) db.interactArc = value; ns.ResetDynamicArc(); ns.UpdateTargeting(); end });
-  -- While Dynamic is chosen, a section with its settings (Feat\DynamicArc.lua).
-  local function NotDynamic() return TargetingUnavailable() or db.interactArc ~= ns.DYNAMIC_ARC end
-  Section(L.ARC_TITLE, NotDynamic);
-  for _, setting in ipairs(ns.DynamicArcSettings()) do
-    setting.kind, setting.hidden, setting.locked = kind.Slider, NotDynamic, ns.ForeverLootSparklesOwnsTargeting;
-    Add(setting);
-  end
 
   -- One row per skill, shown only when the character has that profession or class. A skill's own options
   -- go under its row (indent = 1).

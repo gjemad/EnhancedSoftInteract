@@ -240,6 +240,9 @@ end
 
 ns.styles.Register("elv", {
   name = function() return "Elv" end, underline = true, shadow = false, flatKey = true, ownKey = true,
+  -- A secret name's panel, borders, squares and underline follow its text (ns.styles.Rect while
+  -- frame.fitRects is set), and so does the docked cast bar (Helpers\CastBar.lua).
+  secretFit = true,
   scaleButtons = true, noTextShadow = true, showIconKey = "elvShowIcon",
   sizes = {
     small = { fontSize = 14, iconSize = 28, keyHeight = 28, glyphHeight = 28, keyFontSize = 14.5, inputScale = 0.875, nameMinWidth = 125, nameMaxWidth = 220, hudHeight = 40 },
@@ -359,7 +362,7 @@ ns.styles.Register("elv", {
     if keyShown then
       local keyX = keyLeft and x or x + width - cap.capWidth;
       cap:ClearAllPoints();
-      cap:SetPoint("TOPLEFT", frame.box, "CENTER", keyX, y);
+      ns.styles.FitPoint(cap, "TOPLEFT", frame.box, keyX, y);
       Rect(cap.icon, frame.box, keyX + inset, y - inset, cap.capWidth - inset * 2, height - inset * 2);
       Rect(frame.elvKeyPushed, frame.box, keyX + inset, y - inset, cap.capWidth - inset * 2, height - inset * 2);
       InputArt(frame);

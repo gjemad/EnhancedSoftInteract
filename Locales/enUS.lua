@@ -41,8 +41,8 @@ ns.AddLanguage("enUS", "English", nil, {
   STYLE_RUNIC_LINE = "Runic Line",
   STYLE_PLAIN_TEXT = "Plain Text",
 
-  ----  Settings: General  ----
-  SECTION_GENERAL = "General",
+  ----  Settings: Interaction  ----
+  SECTION_INTERACTION = "Interaction",
   OPTION_ALWAYS_INTERACT_KEY = "Always Enable Interact Key",
   OPTION_ALWAYS_INTERACT_KEY_DESC = "Turns the game's interact key back on if something turns it off.",
   OPTION_INTERACT_KEY = "Interact Key",
@@ -65,6 +65,34 @@ ns.AddLanguage("enUS", "English", nil, {
   OPTION_INTERACT_SOUND_DESC = "Plays a sound when the target you can interact with changes.",
   OPTION_ALWAYS_INTERACT_ICONS = "Always Show All Interact Key Icons",
   OPTION_ALWAYS_INTERACT_ICONS_DESC = "Keeps the game's Interact Key Icons on Show All, so the HUD can show the right icon for every target.",
+
+  ----  Settings: Targeting  ----
+  SECTION_TARGETING = "Targeting",
+  OPTION_INTERACT_RANGE = "Interaction Range",
+  OPTION_INTERACT_RANGE_DESC = "Sets how far away your interact key finds targets.\n\nGame objects have a 20 yard limit. Above that, the range only affects friendly targets.",
+  VALUE_YARDS = "%d yards", --the distance
+  OPTION_INTERACT_ARC = "Interaction Arc",
+  OPTION_INTERACT_ARC_DESC = "Sets how wide an area in front of you your interact key searches for targets.",
+  VALUE_ARC_STRAIGHT_AHEAD = "Straight Ahead",
+  VALUE_ARC_NARROW = "Narrow",
+  VALUE_ARC_WIDE = "Wide",
+  VALUE_ARC_DYNAMIC = "Dynamic",
+
+  ----  Settings: Dynamic Interaction Arc  ----
+  ARC_TITLE = "Dynamic Interaction Arc",
+  ARC_TIME_WINDOW = "Time Window",
+  ARC_TIME_WINDOW_DESC = "Sets how many seconds back your target changes count.",
+  ARC_TARGETS = "Targets Before Narrowing",
+  ARC_TARGETS_DESC = "Sets how many different targets within the time window make the arc narrower.",
+  ARC_WAIT = "Time Between Narrowing",
+  ARC_WAIT_DESC = "Sets how long the arc waits before it narrows again.",
+  ARC_WIDEN = "Time Before Widening",
+  ARC_WIDEN_DESC = "Sets how long you need to be without a target before the arc gets wider.",
+  ARC_WIDEST = "Widest Arc",
+  ARC_WIDEST_DESC = "Sets the arc Dynamic starts with and widens back to.",
+  ARC_NARROWEST = "Narrowest Arc",
+  ARC_NARROWEST_DESC = "Sets how far Dynamic can narrow the arc.",
+  VALUE_SECONDS = "%s sec", --the number of seconds
 
   ----  Settings: Appearance  ----
   SECTION_APPEARANCE = "Appearance",
@@ -110,34 +138,6 @@ ns.AddLanguage("enUS", "English", nil, {
   OPTION_HIDE_GAME_CAST_BAR_DESC = "Hides the default cast bar while the HUD shows a cast.",
   OPTION_CAST_CLICKED = "Show for Clicked Objects",
   OPTION_CAST_CLICKED_DESC = "Also shows the cast bar when you click an object.",
-
-  ----  Settings: Targeting  ----
-  SECTION_TARGETING = "Targeting",
-  OPTION_INTERACT_RANGE = "Interaction Range",
-  OPTION_INTERACT_RANGE_DESC = "Sets how far away your interact key finds targets.\n\nGame objects have a 20 yard limit. Above that, the range only affects friendly targets.",
-  VALUE_YARDS = "%d yards", --the distance
-  OPTION_INTERACT_ARC = "Interaction Arc",
-  OPTION_INTERACT_ARC_DESC = "Sets how wide an area in front of you your interact key searches for targets.",
-  VALUE_ARC_STRAIGHT_AHEAD = "Straight Ahead",
-  VALUE_ARC_NARROW = "Narrow",
-  VALUE_ARC_WIDE = "Wide",
-  VALUE_ARC_DYNAMIC = "Dynamic",
-
-  ----  Settings: Dynamic Interaction Arc  ----
-  ARC_TITLE = "Dynamic Interaction Arc",
-  ARC_TIME_WINDOW = "Time Window",
-  ARC_TIME_WINDOW_DESC = "Sets how many seconds back your target changes count.",
-  ARC_TARGETS = "Targets Before Narrowing",
-  ARC_TARGETS_DESC = "Sets how many different targets within the time window make the arc narrower.",
-  ARC_WAIT = "Time Between Narrowing",
-  ARC_WAIT_DESC = "Sets how long the arc waits before it narrows again.",
-  ARC_WIDEN = "Time Before Widening",
-  ARC_WIDEN_DESC = "Sets how long you need to be without a target before the arc gets wider.",
-  ARC_WIDEST = "Widest Arc",
-  ARC_WIDEST_DESC = "Sets the arc Dynamic starts with and widens back to.",
-  ARC_NARROWEST = "Narrowest Arc",
-  ARC_NARROWEST_DESC = "Sets how far Dynamic can narrow the arc.",
-  VALUE_SECONDS = "%s sec", --the number of seconds
 
   ----  Settings: Skills  ----
   SECTION_SKILLS = "Skills",

@@ -165,10 +165,39 @@ function ns.styles.Origin(frame, x, y, pixel)
   return ns.styles.Round(cx + x, pixel) - cx, ns.styles.Round(cy + y, pixel) - cy;
 end
 
--- Places a texture by its top-left corner, relative to the box center, with explicit dimensions.
+-- While frame.fitRects is set (a fitted secret name, see ns.styles.BoxEdge), an x from the box center
+-- follows the nearest of the fitted box's left edge, the name column's center and its right edge: a
+-- region and offset to anchor it to.
+local function FitX(frame, x)
+  local fit, half, center = frame.secretFit, frame.boxWidth * 0.5, -(frame.boxOffsetX or 0);
+  local toLeft, toCenter, toRight = math.abs(x + half), math.abs(x - center), math.abs(x - half);
+  if toLeft <= toCenter and toLeft <= toRight then return "LEFT", x + half - fit.left end
+  if toRight <= toCenter then return "RIGHT", x - half + fit.right end
+  return "CENTER", x - center;
+end
+
+-- Anchors a region's point to x, y from the box center, following the fitted edges while frame.fitRects
+-- is set.
+function ns.styles.FitPoint(region, point, target, x, y)
+  local frame = target.owner;
+  if not (frame and frame.fitRects) then region:SetPoint(point, target, "CENTER", x, y); return end
+  local side, offset = FitX(frame, x);
+  region:SetPoint(point, frame.secretRuler, side, offset, y);
+end
+
+-- Places a texture by its top-left corner, relative to the box center, with explicit dimensions. While
+-- frame.fitRects is set, each side follows the fitted edges on its own (FitX), and the client snaps the
+-- texture to whole pixels, since the edges sit where the game puts the secret text.
 function ns.styles.Rect(texture, target, x, y, width, height)
-  ns.styles.Snap(texture, false);
+  local frame = target.owner;
   texture:ClearAllPoints();
+  if frame and frame.fitRects then
+    ns.styles.Snap(texture, true);
+    ns.styles.FitPoint(texture, "TOPLEFT", target, x, y);
+    ns.styles.FitPoint(texture, "BOTTOMRIGHT", target, x + width, y - height);
+    return;
+  end
+  ns.styles.Snap(texture, false);
   texture:SetPoint("TOPLEFT", target, "CENTER", x, y);
   texture:SetSize(width, height);
 end
@@ -301,22 +330,67 @@ function ns.styles.CreateBloom(frame)
   return regions;
 end
 
+-- Where the box's LEFT or RIGHT edge is, as a region, a point on it and an x offset. For a secret name in
+-- a style with secretFit, HUD\Layout.lua sets frame.secretFit, and the edges follow the invisible copy of
+-- the name (frame.secretRuler), whose width the game knows but addon code can't read. A region anchored
+-- this way measures as secret, so nothing may read its size or position back.
+function ns.styles.BoxEdge(frame, side)
+  local fit = frame.secretFit;
+  if not fit then return frame.box, side, 0 end
+  return frame.secretRuler, side, side == "LEFT" and -fit.left or fit.right;
+end
+
+-- A texture between the box's edges, inset from each by inset (negative reaches past them), at y.
+function ns.styles.SpanEdges(frame, texture, inset, y, height)
+  local rel, point, dx = ns.styles.BoxEdge(frame, "LEFT");
+  texture:SetPoint("LEFT", rel, point, dx + inset, y);
+  rel, point, dx = ns.styles.BoxEdge(frame, "RIGHT");
+  texture:SetPoint("RIGHT", rel, point, dx - inset, y);
+  texture:SetHeight(height);
+end
+
 function ns.styles.NameBloom(frame, texture, db)
   texture:ClearAllPoints();
-  texture:SetPoint("CENTER", frame.name, "CENTER");
   local size = ns.styles.Size(db);
+  local fit = frame.secretFit;
+  if fit then
+    local reach = fit.room + 12 * size.inputScale;
+    texture:SetPoint("LEFT", frame.secretRuler, "LEFT", -reach, frame.nameOffsetY or 0);
+    texture:SetPoint("RIGHT", frame.secretRuler, "RIGHT", reach, frame.nameOffsetY or 0);
+    texture:SetHeight(size.fontSize + 16 * size.inputScale);
+    return;
+  end
+  texture:SetPoint("CENTER", frame.name, "CENTER");
   texture:SetSize(frame.nameWidth + 24 * size.inputScale, size.fontSize + 16 * size.inputScale);
 end
 
 function ns.styles.BloomSegment(frame, texture, left, width, y)
   texture:ClearAllPoints();
+  if frame.fitRects then
+    local scale, half = ns.styles.Size(EnhancedSoftInteractDB).inputScale, frame.boxWidth * 0.5;
+    ns.styles.FitPoint(texture, "LEFT", frame.box, left - half - 12 * scale, y);
+    ns.styles.FitPoint(texture, "RIGHT", frame.box, left + width - half + 12 * scale, y);
+    texture:SetHeight(26 * scale);
+    return;
+  end
   texture:SetPoint("CENTER", frame.box, "LEFT", left + width * 0.5, y);
   local scale = ns.styles.Size(EnhancedSoftInteractDB).inputScale;
   texture:SetSize(width + 24 * scale, 26 * scale);
 end
 
+-- BloomSegment over the box less inset at each end, following the box's edges (ns.styles.BoxEdge).
+function ns.styles.BloomEdges(frame, texture, inset, y)
+  texture:ClearAllPoints();
+  local scale = ns.styles.Size(EnhancedSoftInteractDB).inputScale;
+  ns.styles.SpanEdges(frame, texture, inset - 12 * scale, y, 26 * scale);
+end
+
+-- A fitted secret name (frame.secretFit) makes the style's Rect, FitPoint and BloomSegment calls follow
+-- the fitted edges during its Layout.
 function ns.styles.Layout(frame)
+  frame.fitRects = frame.secretFit ~= nil;
   ns.styles.Get().Layout(frame, EnhancedSoftInteractDB);
+  frame.fitRects = nil;
 end
 
 function ns.styles.Paint(frame, r, g, b)
