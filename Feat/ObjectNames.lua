@@ -76,8 +76,8 @@ local hook = hookHolder:CreateTexture(nil, "ARTWORK");
 ns.objectBobberHook = hook; --for the test tools
 
 -- The Fishing skill line (Feat\FishingSkill.lua) sits on the plate in the plate's name font: under the
--- bobber's hook, fading with it, or under a pool's name label. Red when the skill is too low, else the gold
--- of "Move closer". The HUD shows it instead when no plate text can (ns.FishingPlateTextShown).
+-- bobber's hook, fading with it, or under a pool's name label. Red when the skill is too low, white for
+-- Always Show Fishing Skill's plain skill line, else the gold of "Move closer". The HUD shows it instead when no plate text can (ns.FishingPlateTextShown).
 local STATUS_GAP = 1;
 local STATUS_GOLD = { 1, 0.82, 0.35 };
 local hookStatus = hookHolder:CreateFontString(nil, "OVERLAY");
@@ -95,6 +95,7 @@ local function PaintStatus(text, fontObject)
   if fontObject then text:SetFontObject(fontObject); end
   text:SetText(status and status.text or "");
   if status and status.red then text:SetTextColor(RED_FONT_COLOR:GetRGB());
+  elseif status and status.white then text:SetTextColor(1, 1, 1);
   else text:SetTextColor(unpack(STATUS_GOLD)); end
   text:SetShown(status ~= nil);
 end

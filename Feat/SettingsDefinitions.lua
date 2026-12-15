@@ -114,8 +114,29 @@ function ns.BuildSettings()
       for i = 1, 2 do if keys[i] == key then keys[i] = nil; end end
       keys[slot] = key;
       db.softInteractKeys = keys;
+      ns.SyncCombatChords();
       ns.UpdateSoftInteractKey();
     end });
+  -- The game's own modifier choices, names and order, as on its Loot Key setting.
+  Add({ kind = kind.Dropdown, name = L.OPTION_INTERACT_OVERRIDE, default = DEFAULTS.softKeyCombatModifier,
+    desc = function()
+      return L.OPTION_INTERACT_OVERRIDE_DESC .. "\n\n|cffff2020" .. L.OPTION_EXPERIMENTAL .. "|r " .. L.OPTION_EXPERIMENTAL_TEXT;
+    end,
+    disabled = NoSoftKey,
+    values = function() return {
+      {text = ALT_KEY or "ALT key", value = "ALT"}, {text = CTRL_KEY or "CTRL key", value = "CTRL"},
+      {text = SHIFT_KEY or "SHIFT key", value = "SHIFT"}, {text = NONE_KEY or "None", value = "NONE"},
+    } end,
+    get = function() return db.softKeyCombatModifier or "NONE" end,
+    set = function(_, value)
+      db.softKeyCombatModifier = value;
+      ns.SyncCombatChords();
+      ns.UpdateSoftInteractKey();
+    end });
+  Add({ kind = kind.Note, name = L.OPTION_INTERACT_OVERRIDE_CONFLICT,
+    desc = function() return select(3, ns.CombatChordConflictText()) or "" end,
+    hidden = function() return not ns.CombatChordConflictText() end,
+    get = ns.CombatChordConflictText, clear = ns.ClearCombatChordConflict });
   -- With Allow Interaction While Moving, a soft key also bound to Jump interacts instead of jumping while moving
   -- near a target; the note says so.
   Add({ kind = kind.Note, name = L.OPTION_SOFT_KEY_JUMP,
@@ -226,7 +247,10 @@ function ns.BuildSettings()
   -- The title is read again only for NPCs met after the change.
   Checkbox(L.OPTION_NPC_TITLES, "showNpcTitles", { desc = L.OPTION_NPC_TITLES_DESC,
     hidden = function() return not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) end,
-    onChange = function() if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end end });
+    onChange = function()
+      if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end
+      ns.UpdateSampleTitle();
+    end });
   Add({ kind = kind.Checkbox, name = L.OPTION_SHOW_ICON, desc = L.OPTION_SHOW_ICON_DESC,
     default = function() return DEFAULTS[ns.styles.Get().showIconKey] end,
     get = function() return ns.styles.ShowIcon(db) end,
@@ -306,10 +330,10 @@ function ns.BuildSettings()
 
   -- One row per skill, shown only when the character has that profession or class. A skill's own options
   -- go under its row (indent = 1).
-  local function NoHerbalism() return not (ns.SkillUpSupported and ns.SkillKnown("GatherHerbs")) end
-  local function NoMining() return not (ns.SkillUpSupported and ns.SkillKnown("Mine")) end
-  local function NoSkinning() return not (ns.SkillUpSupported and ns.SkillKnown("Skin")) end
-  local function NoFishing() return not (ns.FishingKnown and ns.FishingKnown()) end
+  local function NoHerbalism() return not ns.SkillKnown("GatherHerbs") end
+  local function NoMining() return not ns.SkillKnown("Mine") end
+  local function NoSkinning() return not ns.SkillKnown("Skin") end
+  local function NoFishing() return not ns.FishingKnown() end
   local function NoPickPocket() return not (ns.PickPocketAvailable and ns.PickPocketAvailable()) end
   Page("skills", L.SECTION_SKILLS);
   -- A note for a character with none of these skills, so the page isn't empty.
@@ -354,6 +378,7 @@ function ns.BuildSettings()
     if ns.UpdateObjectName then ns.UpdateObjectName(); end
     if ns.UpdateBobberSpotlight then ns.UpdateBobberSpotlight(); end
     if ns.UpdateFishingCast then ns.UpdateFishingCast(); end
+    ns.UpdateFishingSound();
   end
   Checkbox(L.OPTION_SKILL_FISHING, "skillFishing", { desc = L.OPTION_SKILL_FISHING_DESC,
     hidden = NoFishing, onChange = function()
@@ -362,16 +387,80 @@ function ns.BuildSettings()
       ns.RefreshSettings();
     end });
   SkillCastBar("castBarFishing", "skillFishing", NoFishing);
-  Checkbox(L.OPTION_BOBBER_SPOTLIGHT, "bobberSpotlight", { desc = L.OPTION_BOBBER_SPOTLIGHT_DESC, indent = 1,
-    hidden = function() return NoFishing() or not ns.BobberSpotlightSupported end,
-    disabled = function() return not db.skillFishing end, onChange = FishingDisplaysChanged });
-  Checkbox(L.OPTION_BOBBER_RIPPLES, "bobberRipples", { desc = L.OPTION_BOBBER_RIPPLES_DESC, indent = 1,
-    hidden = function() return NoFishing() or not ns.BobberSpotlightSupported end,
-    disabled = function() return not db.skillFishing end, onChange = FishingDisplaysChanged });
-  Checkbox(L.OPTION_FISHING_CAST, "fishingCast", { desc = L.OPTION_FISHING_CAST_DESC, indent = 1,
+  local function NoFishingSkill() return not db.skillFishing end
+  Checkbox(L.OPTION_FISHING_SKILL_ALWAYS, "fishingSkillAlways", { desc = L.OPTION_FISHING_SKILL_ALWAYS_DESC, indent = 1,
+    hidden = function() return NoFishing() or not (ns.FishingStatus and ns.FishingPlateTextShown) end,
+    disabled = NoFishingSkill,
+    onChange = function() if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end end });
+  Checkbox(L.OPTION_FISHING_CAST, "fishingCast", { indent = 1,
+    desc = ns.FishingNeedsPole == false and L.OPTION_FISHING_CAST_NO_POLE_DESC or L.OPTION_FISHING_CAST_DESC,
     hidden = function() return NoFishing() or not ns.UpdateFishingCast end,
-    disabled = function() return not db.skillFishing end, onChange = function() ns.UpdateFishingCast(); end });
+    disabled = NoFishingSkill, onChange = function() ns.UpdateFishingCast(); end });
   SkillSoftKey("softKeyFishing", "skillFishing", NoFishing);
+  -- Fishing Preset (Feat\FishingPreset.lua): the bobber effects and each sound channel's volume and Mute, two
+  -- levels in. Each starts at the preset's value; a change is an override saved with the preset. Volume
+  -- tooltips end with the player's own volume.
+  local preset, sound = ns.fishingPreset, ns.fishingSound;
+  local function NoBobberEffects() return not ns.BobberSpotlightSupported end
+  local function Percent(value) return L.VALUE_PERCENT:format(math.floor(value * 100 + 0.5)) end
+  local function PresetChanged()
+    FishingDisplaysChanged();
+    ns.RefreshSettings();
+  end
+  local PRESET_TEXT = { default = L.VALUE_FISHING_DEFAULT, focused = L.VALUE_FISHING_FOCUSED };
+  Add({ kind = kind.Dropdown, name = L.OPTION_FISHING_PRESET, default = DEFAULTS.fishingPreset, indent = 1,
+    hidden = NoFishing, disabled = NoFishingSkill,
+    desc = function()
+      if NoBobberEffects() then
+        return L.OPTION_FISHING_PRESET_SOUND_DESC .. "\n\n" .. L.VALUE_FISHING_DEFAULT_DESC .. "\n\n" .. L.VALUE_FISHING_FOCUSED_DESC;
+      end
+      return L.OPTION_FISHING_PRESET_DESC .. "\n\n" .. L.VALUE_FISHING_DEFAULT_BOBBER_DESC .. "\n\n"
+        .. L.VALUE_FISHING_FOCUSED_BOBBER_DESC;
+    end,
+    values = function()
+      local values = {};
+      for _, id in ipairs(preset.order) do values[#values + 1] = { text = PRESET_TEXT[id], value = id }; end
+      return values;
+    end,
+    get = function() return preset.ID() end,
+    set = function(_, value) db.fishingPreset = value; PresetChanged(); end });
+  local function PresetOption(name, desc, key)
+    Add({ kind = kind.Checkbox, name = name, desc = desc, indent = 2,
+      hidden = function() return NoFishing() or NoBobberEffects() end, disabled = NoFishingSkill,
+      default = function() return preset.DefaultOption(key) end,
+      get = function() return preset.Option(key) end,
+      set = function(_, value) preset.SetOption(key, value); PresetChanged(); end });
+  end
+  PresetOption(L.OPTION_BOBBER_SPOTLIGHT, L.OPTION_BOBBER_SPOTLIGHT_DESC, "spotlight");
+  PresetOption(L.OPTION_BOBBER_RIPPLES, L.OPTION_BOBBER_RIPPLES_DESC, "ripples");
+  local CHANNEL_TEXT = {
+    master = { L.OPTION_FISHING_MASTER_VOLUME, L.OPTION_FISHING_MASTER_VOLUME_DESC, L.OPTION_FISHING_MASTER_CURRENT },
+    sfx = { L.OPTION_FISHING_SFX_VOLUME, L.OPTION_FISHING_SFX_VOLUME_DESC, L.OPTION_FISHING_SFX_CURRENT },
+    music = { L.OPTION_FISHING_MUSIC_VOLUME, L.OPTION_FISHING_MUSIC_VOLUME_DESC, L.OPTION_FISHING_MUSIC_CURRENT,
+      L.OPTION_FISHING_MUTE_MUSIC, L.OPTION_FISHING_MUTE_MUSIC_DESC },
+    ambience = { L.OPTION_FISHING_AMBIENCE_VOLUME, L.OPTION_FISHING_AMBIENCE_VOLUME_DESC, L.OPTION_FISHING_AMBIENCE_CURRENT,
+      L.OPTION_FISHING_MUTE_AMBIENCE, L.OPTION_FISHING_MUTE_AMBIENCE_DESC },
+    dialog = { L.OPTION_FISHING_DIALOG_VOLUME, L.OPTION_FISHING_DIALOG_VOLUME_DESC, L.OPTION_FISHING_DIALOG_CURRENT,
+      L.OPTION_FISHING_MUTE_DIALOG, L.OPTION_FISHING_MUTE_DIALOG_DESC },
+  };
+  for _, channel in ipairs(sound.channels) do
+    local id, text = channel.id, CHANNEL_TEXT[channel.id];
+    if channel.canMute then
+      Add({ kind = kind.Checkbox, name = text[4], desc = text[5], indent = 2, hidden = NoFishing, disabled = NoFishingSkill,
+        default = function() return sound.DefaultMuted(id) end,
+        get = function() return sound.Muted(id) end,
+        set = function(_, value) sound.SetMuted(id, value); PresetChanged(); end });
+    end
+    Add({ kind = kind.Slider, name = text[1], indent = 2, hidden = NoFishing,
+      disabled = function() return NoFishingSkill() or channel.canMute and sound.Muted(id) end,
+      desc = function()
+        return text[2] .. "\n\n" .. text[3]:format(Percent(ns.PlayerSoundVolume(channel.cvar) or 0));
+      end,
+      minValue = 0, maxValue = 100, valueStep = 5, formatter = function(value) return L.VALUE_PERCENT:format(value) end,
+      default = function() return math.floor(sound.DefaultVolume(id) * 100 + 0.5) end,
+      get = function() return math.floor(sound.Volume(id) * 100 + 0.5) end,
+      set = function(_, value) sound.SetVolume(id, value / 100); PresetChanged(); end });
+  end
   Checkbox(L.OPTION_PICK_POCKET, "pickPocket", { desc = L.OPTION_PICK_POCKET_DESC,
     hidden = NoPickPocket, onChange = function() if ns.UpdatePickPocket then ns.UpdatePickPocket(); end end });
   Checkbox(L.OPTION_SAP_PICKED, "sapPicked", { desc = L.OPTION_SAP_PICKED_DESC, indent = 1, hidden = NoPickPocket,
@@ -380,7 +469,7 @@ function ns.BuildSettings()
   SkillSoftKey("softKeyPickPocket", "pickPocket", NoPickPocket);
   -- The target is resolved again so its skill-up level follows at once.
   Checkbox(L.OPTION_SKILL_HIDE_MAXED, "skillUpHideMaxed", { desc = L.OPTION_SKILL_HIDE_MAXED_DESC,
-    hidden = function() return NoHerbalism() and NoMining() and NoSkinning() end,
+    hidden = function() return not ns.SkillUpSupported or NoHerbalism() and NoMining() and NoSkinning() end,
     disabled = function() return not (db.skillHerbalism or db.skillMining or db.skillSkinning) end,
     onChange = function() if ns.RefreshSoftTarget then ns.RefreshSoftTarget(); end end });
 

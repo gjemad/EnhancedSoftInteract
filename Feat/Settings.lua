@@ -179,8 +179,122 @@ local function StopListening()
   listening = nil;
   slot:EnableKeyboard(false);
   slot:SetScript("OnKeyDown", nil);
-  slot:UnlockHighlight();
+  slot:SetListening(false);
   ns.RefreshSettings();
+end
+
+-- The game's keybinding button (KeyBindingFrameBindingButtonTemplate on UIMenuButtonStretchTemplate): the
+-- silver nine-slice from UI-Silver-Button-Up, Down while pressed, its highlight, and the Select glow while it
+-- waits for a key, with small white text and a grey, faded "Not Bound". Built from the addon's own regions,
+-- since the page uses no Blizzard settings controls. Forever and Retail only; the other clients keep the red
+-- panel button.
+local build = select(4, GetBuildInfo());
+local SILVER = build >= 100000 or (build >= 16000 and build < 20000);
+local SILVER_UP, SILVER_DOWN = [[Interface\Buttons\UI-Silver-Button-Up]], [[Interface\Buttons\UI-Silver-Button-Down]];
+-- Each piece: anchors to the button's corners or to the corner pieces, size and texture coordinates.
+local SILVER_PIECES = {
+  { "TOPLEFT", 12, 6, 0, 0.09375, 0, 0.1875 },
+  { "TOPRIGHT", 12, 6, 0.53125, 0.625, 0, 0.1875 },
+  { "BOTTOMLEFT", 12, 6, 0, 0.09375, 0.625, 0.8125 },
+  { "BOTTOMRIGHT", 12, 6, 0.53125, 0.625, 0.625, 0.8125 },
+};
+local function CreateSilverButton(parent)
+  local button = CreateFrame("Button", nil, parent);
+  local pieces, corners = {}, {};
+  for i, piece in ipairs(SILVER_PIECES) do
+    local texture = button:CreateTexture(nil, "BACKGROUND");
+    texture:SetSize(piece[2], piece[3]);
+    texture:SetPoint(piece[1]);
+    texture:SetTexCoord(piece[4], piece[5], piece[6], piece[7]);
+    corners[i] = texture;
+    pieces[#pieces + 1] = texture;
+  end
+  local topLeft, topRight, bottomLeft, bottomRight = corners[1], corners[2], corners[3], corners[4];
+  -- The edges and middle between the corners.
+  local function Fill(from, fromPoint, to, toPoint, left, right, top, bottom)
+    local texture = button:CreateTexture(nil, "BACKGROUND");
+    texture:SetPoint("TOPLEFT", from, fromPoint);
+    texture:SetPoint("BOTTOMRIGHT", to, toPoint);
+    texture:SetTexCoord(left, right, top, bottom);
+    pieces[#pieces + 1] = texture;
+  end
+  Fill(topLeft, "TOPRIGHT", topRight, "BOTTOMLEFT", 0.09375, 0.53125, 0, 0.1875);
+  Fill(bottomLeft, "TOPRIGHT", bottomRight, "BOTTOMLEFT", 0.09375, 0.53125, 0.625, 0.8125);
+  Fill(topLeft, "BOTTOMLEFT", bottomLeft, "TOPRIGHT", 0, 0.09375, 0.1875, 0.625);
+  Fill(topRight, "BOTTOMLEFT", bottomRight, "TOPRIGHT", 0.53125, 0.625, 0.1875, 0.625);
+  Fill(topLeft, "BOTTOMRIGHT", bottomRight, "TOPLEFT", 0.09375, 0.53125, 0.1875, 0.625);
+  local function SetArt(path)
+    for _, texture in ipairs(pieces) do texture:SetTexture(path); end
+  end
+  SetArt(SILVER_UP);
+  local highlight = button:CreateTexture(nil, "HIGHLIGHT");
+  highlight:SetTexture([[Interface\Buttons\UI-Silver-Button-Highlight]]);
+  highlight:SetTexCoord(0, 1, 0.03, 0.7175);
+  highlight:SetBlendMode("ADD");
+  highlight:SetAllPoints();
+  button.highlightArt = highlight;
+  local selected = button:CreateTexture(nil, "OVERLAY");
+  selected:SetTexture([[Interface\Buttons\UI-Silver-Button-Select]]);
+  selected:SetBlendMode("ADD");
+  selected:SetPoint("TOPLEFT", 0, -4);
+  selected:SetPoint("BOTTOMRIGHT", 0, -2);
+  selected:Hide();
+  button.selectedArt = selected;
+  button.label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
+  button.label:SetPoint("LEFT", 6, -1);
+  button.label:SetPoint("RIGHT", -6, -1);
+  button.label:SetWordWrap(false);
+  button:SetScript("OnMouseDown", function(self) if self:IsEnabled() then SetArt(SILVER_DOWN); end end);
+  button:SetScript("OnMouseUp", function() SetArt(SILVER_UP); end);
+  button:SetScript("OnShow", function() SetArt(SILVER_UP); end);
+  return button;
+end
+
+----
+--  Dropdown rows use the game's own control, SettingsDropdownWithButtonsTemplate, set up with SetupMenu and
+--  Settings.CreateDropdownButton as the game's settings set up theirs (Loot Key), with its steppers. It is
+--  Blizzard's DropdownButton and menu code, which in Forever's gamepad UI can taint the controller bindings after
+--  Settings closes. A client without the template (Era, TBC, MoP) gets the addon's own dropdown
+--  (Feat\SettingsDropdown.lua). An entry's icon goes in its text as a texture escape, so the menu and the
+--  button show it; a list longer than MENU_MAX_ROWS scrolls.
+----
+local function GameDropdownSupported()
+  return C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo("SettingsDropdownWithButtonsTemplate")
+    and Settings and Settings.CreateDropdownButton and true or false;
+end
+
+local MENU_ROW_HEIGHT, MENU_MAX_ROWS = 20, 14;
+
+local function CreateGameDropdown(row, data)
+  local control = CreateFrame("Frame", nil, row, "SettingsDropdownWithButtonsTemplate");
+  control:SetSize(224, 25);
+  local dropdown = control.Dropdown;
+  -- The steppers sit outside the dropdown, so the whole control is as wide as the other dropdowns.
+  dropdown:SetWidth(224 - 2 * (control.IncrementButton:GetWidth() + 4) - 1);
+  dropdown:SetupMenu(function(_, rootDescription)
+    local values = data.values();
+    if #values > MENU_MAX_ROWS then rootDescription:SetScrollMode(MENU_ROW_HEIGHT * MENU_MAX_ROWS); end
+    for _, entry in ipairs(values) do
+      local text = entry.icon and ("|T%s:18:18|t %s"):format(entry.icon, entry.text) or entry.text;
+      local option = { label = text, text = text, value = entry.value };
+      Settings.CreateDropdownButton(rootDescription, option,
+        function(o) return data.get() == o.value end,
+        function(o) data.set(nil, o.value); ns.RefreshSettings(); end);
+    end
+  end);
+  dropdown:HookScript("OnEnter", function()
+    if row.highlight then row.highlight:Show(); end
+    ShowCard(row, data);
+  end);
+  dropdown:HookScript("OnLeave", function()
+    if row.highlight then row.highlight:Hide(); end
+    card:Hide();
+  end);
+  function control.Refresh(self)
+    self.Dropdown:GenerateMenu();
+    self:UpdateSteppers();
+  end
+  return control;
 end
 
 local function CreateBindingSlots(row, data)
@@ -192,8 +306,23 @@ local function CreateBindingSlots(row, data)
     ns.RefreshSettings();
   end
   for i = 1, 2 do
-    local slot = CreateFrame("Button", nil, holder, "UIPanelButtonTemplate");
-    slot:SetSize(108, 22);
+    local slot;
+    if SILVER then
+      slot = CreateSilverButton(holder);
+      slot:SetSize(112, 22); --side by side, like the game's two slots
+      function slot.SetText(self, text) self.label:SetText(text); end
+      function slot.GetText(self) return self.label:GetText(); end
+      function slot.SetListening(self, on)
+        self.selectedArt:SetShown(on);
+        self.highlightArt:SetAlpha(on and 0 or 1);
+      end
+    else
+      slot = CreateFrame("Button", nil, holder, "UIPanelButtonTemplate");
+      slot:SetSize(108, 22);
+      function slot.SetListening(self, on)
+        if on then self:LockHighlight(); else self:UnlockHighlight(); end
+      end
+    end
     slot:SetPoint(i == 1 and "LEFT" or "RIGHT");
     slot:RegisterForClicks("AnyUp");
     slot:SetScript("OnClick", function(self, button)
@@ -206,7 +335,7 @@ local function CreateBindingSlots(row, data)
       if button == "RightButton" then Bind(i, nil); return end
       if button ~= "LeftButton" then return end
       listening = self;
-      self:LockHighlight();
+      self:SetListening(true);
       self:SetText(L.SETTINGS_PRESS_KEY);
       self:EnableKeyboard(true);
       self:SetScript("OnKeyDown", function(_, key)
@@ -220,12 +349,21 @@ local function CreateBindingSlots(row, data)
     holder.slots[i] = slot;
   end
   function holder.SetEnabled(self, enabled)
+    self.enabled = enabled;
     for _, slot in ipairs(self.slots) do slot:SetEnabled(enabled); end
+    self:Refresh();
   end
   function holder.Refresh(self)
     local keys = { data.get() };
     for i, slot in ipairs(self.slots) do
       if listening ~= slot then slot:SetText(keys[i] and GetBindingText(keys[i]) or NOT_BOUND or "Not Bound"); end
+      if slot.label then
+        -- The game greys and fades an empty slot (BindingButtonTemplate_SetupBindingButton).
+        local empty = not keys[i] and listening ~= slot;
+        local grey = empty or self.enabled == false;
+        slot.label:SetTextColor(grey and 0.5 or 1, grey and 0.5 or 1, grey and 0.5 or 1);
+        slot:SetAlpha(empty and 0.8 or 1);
+      end
     end
   end
   return holder;
@@ -272,8 +410,12 @@ local function CreateRow(content, data, y)
       Changed(data, stepped);
     end);
   elseif data.kind == ns.SettingType.Dropdown then
-    row.control = ns.SettingsDropdown.Create(row, data);
-    row.control:SetSize(224, 25);
+    if GameDropdownSupported() then
+      row.control = CreateGameDropdown(row, data);
+    else
+      row.control = ns.SettingsDropdown.Create(row, data);
+      row.control:SetSize(224, 25);
+    end
     row.control:SetPoint("RIGHT", -8, 0);
   elseif data.kind == ns.SettingType.Keybind then
     row.control = CreateBindingSlots(row, data);

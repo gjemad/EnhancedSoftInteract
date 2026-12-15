@@ -97,6 +97,32 @@ lootWatcher:SetScript("OnEvent", function(_, event)
   if ns.DebugLoot then ns.DebugLoot(event, before, LootSnapshot()); end
 end);
 
+----
+--  A corpse just skinned. Forever keeps it as the soft target for up to a second after the skinning loot
+--  closes, with a loot cursor or no cursor at all, then drops it, so the HUD showed looting or the generic
+--  icon for a moment. Within SKINNED_SETTLE of the skin that corpse counts as no target once its Skin cursor
+--  is gone, and the HUD fades out. Loot left in the corpse, such as with full bags, keeps its cursor and shows once the time is up.
+----
+local SKINNED_SETTLE = 1.5;
+local skinnedGuid, skinnedUntil = nil, 0;
+
+function ns.MarkSkinned(guid)
+  skinnedGuid, skinnedUntil = guid, GetTime() + SKINNED_SETTLE;
+  C_Timer.After(SKINNED_SETTLE + 0.05, function()
+    if skinnedGuid ~= guid then return end
+    skinnedGuid = nil;
+    RefreshLootTarget();
+  end);
+end
+
+-- True while the target is the corpse just skinned, without its Skin cursor.
+function ns.SkinnedCorpseHidden(target)
+  local guid = target and target.knownTarget;
+  if not guid or guid ~= skinnedGuid or GetTime() >= skinnedUntil then return false end
+  local cursor = target.iconKey and target.iconKey:gsub("^Cursor ", ""):gsub("^Unable", "");
+  return cursor ~= "Skin";
+end
+
 local function IdentifyCursor(icon)
   local atlas = icon:GetAtlas();
   if issecretvalue(atlas) then return "default", "secret", false end
@@ -454,6 +480,11 @@ local function NpcTitle(guid, object)
   return title or nil;
 end
 
+-- Draws the soft target's cursor, as ns.ResolveTarget read it, on the HUD's icon.
+function ns.DrawSoftCursor(icon)
+  return SetUnitCursorTexture(icon, "softinteract", CROSSHAIR_STYLE);
+end
+
 function ns.ResolveTarget(icon, guid, lastInRangeTarget)
   local hasCursor = SetUnitCursorTexture(icon, "softinteract", CROSSHAIR_STYLE);
   local key, source, fromFileID;
@@ -512,10 +543,11 @@ function ns.ResolveTarget(icon, guid, lastInRangeTarget)
   -- target can't be used, like a node that needs more skill; below its 100% catch the HUD only hints.
   -- The line goes to the nameplate instead (under the bobber's hook or a pool's name, Feat\ObjectNames.lua)
   -- when the plate can show it.
+  -- Always Show Fishing Skill's line (skillText) shows only on the plate, in white.
   local hintText, plateStatus;
   if not requirementText and cursor and ns.FishingStatus and (cursor == "Fishing" or ns.IsFishingBobber(guid)) then
-    local tooLow;
-    tooLow, hintText = ns.FishingStatus(guid);
+    local tooLow, skillText;
+    tooLow, hintText, skillText = ns.FishingStatus(guid);
     if tooLow then
       Replace("Unable" .. cursor);
       requirementText = tooLow;
@@ -523,6 +555,8 @@ function ns.ResolveTarget(icon, guid, lastInRangeTarget)
     if (requirementText or hintText) and ns.FishingPlateTextShown and ns.FishingPlateTextShown(guid) then
       plateStatus = { text = requirementText or hintText, red = requirementText ~= nil };
       requirementText, hintText = nil, nil;
+    elseif skillText and ns.FishingPlateTextShown and ns.FishingPlateTextShown(guid) then
+      plateStatus = { text = skillText, white = true };
     end
   end
   local quests = tooltipLines and QuestList(tooltipLines);

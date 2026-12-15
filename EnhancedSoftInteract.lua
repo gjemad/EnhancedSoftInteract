@@ -18,11 +18,12 @@ local function Notify(msg) print("|cffffd100Enhanced Soft Interact:|r " .. msg) 
 -- Saved-setting defaults. LoadSettings fills in unset keys from here.
 local build = select(4, GetBuildInfo());
 local forever = build >= 16000 and build < 20000;
+local retail = build >= 100000;
 local DEFAULTS = {
-  -- Target icons are on by default only on Forever.
-  enabled = true, showNpcIcons = forever, showObjectIcons = forever, showObjectNames = true,
+  -- Target icons are on by default on Forever and Retail, the clients with object nameplates.
+  enabled = true, showNpcIcons = forever or retail, showObjectIcons = forever or retail, showObjectNames = true,
   showQuestLootEffect = false, lootEffectOre = true, lootEffectHerbs = true,
-  readTargetTooltip = true, showQuestObjectives = true, objectivePosition = "below", hideCompletedObjectives = true, showNpcTitles = false, showPreview = true,
+  readTargetTooltip = true, showQuestObjectives = true, objectivePosition = "above", hideCompletedObjectives = true, showNpcTitles = false, showPreview = true,
   forceInteractKey = true, forceInteractIcons = true,
   language = "auto", showIcon = true, elvShowIcon = false, swapIconAndKey = false, showKey = true, hudSize = "normal",
   castBarEnabled = true, castBarTimer = true, castBarHideGame = true, castBarClicked = true, castBarExtend = false, hudStyle = "levelup",
@@ -31,9 +32,10 @@ local DEFAULTS = {
   -- The game's own defaults are 10 yards, straight ahead.
   interactRange = 20, interactArc = "dynamic",
   skillHerbalism = true, skillMining = true, skillSkinning = true, skillUpHideMaxed = true, skillFishing = true, castBarHerbalism = true, castBarMining = true,
-  castBarSkinning = true, castBarFishing = true, bobberSpotlight = false, bobberRipples = false, fishingCast = true, pickPocket = true, sapPicked = true,
+  castBarSkinning = true, castBarFishing = true, fishingCast = true,
+  fishingSkillAlways = false, fishingPreset = "default", pickPocket = true, sapPicked = true,
   -- softInteractKeys (up to two keys) has no default; Feat\SettingsDefinitions.lua creates it.
-  softInteractNpcs = false, softInteractWhileMoving = true, softKeyHerbalism = true, softKeyMining = true, softKeySkinning = true, softKeyFishing = true,
+  softInteractNpcs = false, softInteractWhileMoving = true, softKeyCombatModifier = "NONE", softKeyHerbalism = true, softKeyMining = true, softKeySkinning = true, softKeyFishing = true,
   softKeyPickPocket = true,
 };
 -- Each settings slider's {min, max, step}.
@@ -177,6 +179,7 @@ local function OnSoftInteractChanged(oldTarget, newTarget, fromRangeCheck)
   local enabled = EnhancedSoftInteractDB.enabled;
   local soft = newTarget and enabled and hud.ResolveSoftTarget(newTarget);
   if soft and ns.SkillHidesTarget(soft) then soft = nil; end --its skill is off in the Skills section
+  if soft and ns.SkinnedCorpseHidden(soft) then soft = nil; end
   local pick = enabled and ns.PickPocketTarget and ns.PickPocketTarget(soft or nil);
   frame.pickShown = pick and true or false;
   if pick then
@@ -315,6 +318,7 @@ function ns.SetIconSide() for _, h in ipairs(huds) do h.SetIconSide(); end end
 function ns.UpdateFont() for _, h in ipairs(huds) do h.UpdateFont(); end end
 function ns.UpdateKeyCap() for _, h in ipairs(huds) do h.UpdateKeyCap(); end end
 function ns.UpdateLayout() for _, h in ipairs(huds) do h.UpdateLayout(); end end
+function ns.UpdateSampleTitle() for _, h in ipairs(huds) do h.UpdateSampleTitle(); end end
 -- Resolves the soft target again, after a setting that changes what the HUD says about it.
 function ns.RefreshSoftTarget()
   local guid = UnitGUID("softinteract");

@@ -49,6 +49,21 @@ for step = 1, total do
 end
 ns.PREVIEW_TARGETS = PREVIEW_TARGETS; --for the test tools
 
+-- The titles of sample NPCs that have one in game, shown like a real NPC's while Show NPC Titles is on.
+local SAMPLE_TITLES = {
+  ["Innkeeper Gryshka"] = "Innkeeper", ["Innkeeper Allison"] = "Innkeeper", ["Innkeeper Firebrew"] = "Innkeeper",
+  ["Innkeeper Pala"] = "Innkeeper", ["Innkeeper Farley"] = "Innkeeper",
+  ["Doras"] = "Wind Rider Master", ["Devrak"] = "Wind Rider Master", ["Dungar Longdrink"] = "Gryphon Master",
+  ["Gryth Thurden"] = "Gryphon Master", ["Thor"] = "Gryphon Master",
+  ["Ander Germaine"] = "Warrior Trainer", ["Wu Shen"] = "Warrior Trainer", ["Gart Mistrunner"] = "Druid Trainer",
+  ["Thomas Miller"] = "Baker", ["Corina Steele"] = "Weaponsmith",
+};
+function ns.SampleTitleText(name)
+  local title = EnhancedSoftInteractDB.showNpcTitles and C_TooltipInfo and C_TooltipInfo.GetHyperlink
+    and SAMPLE_TITLES[name];
+  return title and "<" .. title .. ">" or nil;
+end
+
 -- The bobber sample shows the fish hook and a Fishing channel's countdown and endings, like the real bobber.
 ns.FISHING_SAMPLE = "Fishing Bobber";
 function ns.IsFishingSample(name) return name == ns.FISHING_SAMPLE end

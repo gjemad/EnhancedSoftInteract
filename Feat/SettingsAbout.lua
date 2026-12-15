@@ -68,6 +68,20 @@ local function CreateTranslators(page, y)
   return y;
 end
 
+-- A full-width section of rows, each a label with names beside it. Returns the y below its last row.
+local function NameList(page, y, title, rows)
+  local heading = ns.CreateSettingsSection(page, title);
+  heading:SetPoint("TOPLEFT", 0, -y);
+  heading:SetPoint("RIGHT", 0, 0);
+  y = y + HEADING_ROW;
+  for _, row in ipairs(rows) do
+    Text(page, row[1], "GameFontNormal"):SetPoint("TOPLEFT", LABEL_X, -y);
+    Text(page, row[2], "GameFontHighlightSmall"):SetPoint("TOPLEFT", VALUE_X, -y - 1);
+    y = y + VALUE_ROW;
+  end
+  return y;
+end
+
 -- The addon's own page in Interface > AddOns; Feat\Settings.lua registers it, with the settings pages under it.
 function ns.CreateAboutPage(addonTitle)
   local page = CreateFrame("Frame", "EnhancedSoftInteractAbout", UIParent);
@@ -118,18 +132,10 @@ function ns.CreateAboutPage(addonTitle)
   Text(page, L.ABOUT_COPY_HINT, "GameFontDisableSmall"):SetPoint("TOPLEFT", VALUE_X, -y);
   y = y + 26;
 
-  local dependenciesHeading = ns.CreateSettingsSection(page, L.ABOUT_DEPENDENCIES);
-  dependenciesHeading:SetPoint("TOPLEFT", 0, -y);
-  dependenciesHeading:SetPoint("RIGHT", 0, 0);
-  y = y + HEADING_ROW;
-  for _, dependency in ipairs({
+  NameList(page, y, L.ABOUT_DEPENDENCIES, {
     { L.ABOUT_LIBRARIES, "LibEditMode, LibSharedMedia, CallbackHandler, LibStub" },
     { L.ABOUT_FONTS, "PT Sans Narrow" },
-  }) do
-    Text(page, dependency[1], "GameFontNormal"):SetPoint("TOPLEFT", LABEL_X, -y);
-    Text(page, dependency[2], "GameFontHighlightSmall"):SetPoint("TOPLEFT", VALUE_X, -y - 1);
-    y = y + VALUE_ROW;
-  end
+  });
 
   page:SetScript("OnHide", function()
     for _, box in ipairs(page.linkBoxes) do box:ClearFocus(); end

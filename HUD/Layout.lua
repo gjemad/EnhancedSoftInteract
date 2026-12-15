@@ -49,21 +49,46 @@ function ns.SetupLayout(hud)
     frame.icon:SetPoint("CENTER", rel, point, dx + Inset(side) + nudgeX, nudgeY);
   end
 
+  -- The key keeps the plain key's inner edge, next to the name, so a wider key (the spacebar, one inline
+  -- modifier) grows away from the name: its cell widens outward by what the key gains (KeyExtra, kept in
+  -- cap.cellExtra by UpdateLayout), and the key moves back toward the name by half of that. cap.baseWidth is
+  -- the plain key's width and cap.targetWidth the key's width after a crossfade's ease (HUD\KeyCap.lua), so
+  -- the inner edge stays put while the width eases. Elv's square shares the panel's edges and stays as it is.
+  local function KeyBase()
+    local base = cap.baseWidth;
+    if not base or ns.styles.Get().flatKey then return nil end
+    return math.min(base, ns.styles.CellSize(EnhancedSoftInteractDB));
+  end
+  local function KeyExtra()
+    local base = KeyBase();
+    if not base or not cap:IsShown() then return 0 end
+    return math.max(0, (cap.targetWidth or cap.capWidth) * (cap.cellScale or 1) - base);
+  end
+  local function KeyDock(keySide)
+    local base = KeyBase();
+    if not base then return 0 end
+    local shift = (cap.capWidth * (cap.cellScale or 1) - base) * 0.5 - (cap.cellExtra or 0);
+    return keySide == "RIGHT" and shift or -shift;
+  end
+  function hud.KeyCellChanged() return KeyExtra() ~= (cap.cellExtra or 0) end
   -- cap.shakeX is the key cap's sideways offset while it shakes (HUD\Interaction.lua), so a layout
   -- change during a shake keeps it.
-  local function SetIconSide()
+  local function AnchorKeyCap()
     local keySide = EnhancedSoftInteractDB.swapIconAndKey and "LEFT" or "RIGHT";
-    AnchorIcon();
     cap:ClearAllPoints();
     local rel, point, dx = ns.styles.BoxEdge(frame, keySide);
-    cap:SetPoint("CENTER", rel, point, dx + Inset(keySide) + (cap.shakeX or 0), 0);
+    cap.dockX = KeyDock(keySide); --for the test tools
+    cap:SetPoint("CENTER", rel, point, dx + Inset(keySide) + cap.dockX + (cap.shakeX or 0), 0);
+  end
+  local function SetIconSide()
+    AnchorIcon();
+    AnchorKeyCap();
   end
   function hud.SetKeyCapShake(x)
     cap.shakeX = x;
-    local keySide = EnhancedSoftInteractDB.swapIconAndKey and "LEFT" or "RIGHT";
-    local rel, point, dx = ns.styles.BoxEdge(frame, keySide);
-    cap:SetPoint("CENTER", rel, point, dx + Inset(keySide) + x, 0);
+    AnchorKeyCap();
   end
+  hud.AnchorKeyCap = AnchorKeyCap;
 
   -- The soft shadow reaches past the box's ends and top and bottom, following its edges for a secret name.
   local function AnchorShadow()
@@ -227,7 +252,8 @@ function ns.SetupLayout(hud)
     local cell = ns.styles.CellSize(db);
     local padding = ns.styles.SidePadding(db);
     local left = ns.styles.ShowIcon(db) and cell or padding;
-    local right = cap:IsShown() and cell or padding;
+    cap.cellExtra = KeyExtra();
+    local right = cap:IsShown() and cell + cap.cellExtra or padding;
     if db.swapIconAndKey then left, right = right, left; end
     local style = ns.styles.Get();
     local edgeLeft, edgeRight = 0, 0;

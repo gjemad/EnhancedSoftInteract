@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.7.6-alpha (2026-12-15)
+
+### Features
+
+- Added a Fishing Preset, which can change your sound volumes and turn on the bobber effects while you fish.
+- Added Always Show Fishing Skill, which shows your Fishing skill on the bobber's nameplate.
+- Added Interact Key Override (experimental), which binds your Interact Key to your Soft Interact Key with a modifier, so you can interact in combat.
+
+### Improvements
+
+- The Skills options and fishing features now work on Retail.
+- Double-Tap to Fish now works on every client.
+- The HUD now shows the zone's Fishing skill requirement on Era and TBC Anniversary.
+
+### Changes
+
+- Spotlight Bobber and Bobber Ripples moved under the Fishing Preset.
+- Quest objectives now show above the HUD by default.
+- Target icons are now shown by default on Retail.
+
+### Bug fixes
+
+- Fixed an issue where target icons could stay hidden on Retail.
+- Fixed an issue where a corpse briefly showed the loot icon after skinning it.
+
 ## 0.7.5-alpha (2026-12-13)
 
 ### Improvements

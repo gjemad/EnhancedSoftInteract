@@ -16,6 +16,9 @@ local issecretvalue = ns.issecretvalue;
 -- they go at PLAYER_REGEN_DISABLED, before the lockdown. In combat the HUD's key cap shows the key
 -- disabled, and a press shows the game's red combat error.
 -- A key that is also an INTERACTTARGET key is left alone, since those already do all of this.
+-- Interact Key Override (softKeyCombatModifier) binds the game's Interact Key to each soft key with that modifier
+-- (SHIFT-SPACE), a real binding that works in combat. The chords the addon bound are kept in
+-- softKeyCombatChords, so it only ever removes its own.
 
 local function Known(value)
   if issecretvalue(value) then return nil end
@@ -47,6 +50,89 @@ end
 
 local function InCombat()
   return combatStarted or InCombatLockdown();
+end
+
+-- The soft key with the Interact Key Override's modifier added, in the game's modifier order (ALT-Q with SHIFT gives
+-- ALT-SHIFT-Q), or nil while no modifier is set. A key whose base is the minus key ends in "-" ("SHIFT--").
+local MODIFIER_ORDER = { "ALT", "CTRL", "SHIFT", "META" };
+local function CombatChord(key)
+  local modifier = EnhancedSoftInteractDB.softKeyCombatModifier;
+  if not key or not modifier or modifier == "NONE" then return nil end
+  local base = key:match("%-(%-)$") or key:match("([^%-]+)$") or key;
+  local has = { [modifier] = true };
+  for held in key:sub(1, #key - #base):gmatch("([^%-]+)%-") do has[held] = true; end
+  local parts = {};
+  for _, name in ipairs(MODIFIER_ORDER) do
+    if has[name] then parts[#parts + 1] = name; end
+  end
+  parts[#parts + 1] = base;
+  return table.concat(parts, "-");
+end
+
+local function WantedChords()
+  local chords = {};
+  for _, key in ipairs(FreeKeys()) do
+    local chord = CombatChord(key);
+    if chord then chords[#chords + 1] = chord; end
+  end
+  return chords;
+end
+
+-- The warning for an Interact Key Override chord bound to another action: its text, the chord when SetBinding can
+-- clear it (an override binding from an addon can't be cleared that way), and the tooltip. nil otherwise.
+function ns.CombatChordConflictText()
+  local L = ns.L;
+  for _, chord in ipairs(WantedChords()) do
+    local action = GetBindingAction(chord, true);
+    if action ~= "" and action ~= "INTERACTTARGET" then
+      local name = _G["BINDING_NAME_" .. action] or action;
+      local chordText = GetBindingText(chord);
+      local clearable = GetBindingAction(chord) == action;
+      return L.OPTION_INTERACT_OVERRIDE_CONFLICT_TEXT:format(chordText, name), clearable and chord or nil,
+        L.OPTION_INTERACT_OVERRIDE_CONFLICT_DESC:format(chordText)
+          .. (clearable and " " .. L.OPTION_AUTO_LOOT_CONFLICT_CLEAR_DESC:format(name, chordText) or "");
+    end
+  end
+end
+
+-- Binds INTERACTTARGET to each wanted chord that is free, and removes the addon's own chords that are no
+-- longer wanted. A chord bound to another action waits for the conflict's Clear.
+function ns.SyncCombatChords()
+  if InCombatLockdown() then ns.Notify(ns.L.CHAT_BINDINGS_IN_COMBAT); return end
+  local db = EnhancedSoftInteractDB;
+  local ours, wanted = {}, {};
+  for _, chord in ipairs(db.softKeyCombatChords or {}) do ours[chord] = true; end
+  local chords = WantedChords();
+  for _, chord in ipairs(chords) do wanted[chord] = true; end
+  local changed, kept = false, {};
+  for chord in pairs(ours) do
+    if not wanted[chord] and GetBindingAction(chord) == "INTERACTTARGET" then
+      SetBinding(chord, nil);
+      changed = true;
+    end
+  end
+  for _, chord in ipairs(chords) do
+    local action = GetBindingAction(chord, true);
+    if action == "" then
+      SetBinding(chord, "INTERACTTARGET");
+      changed = true;
+      kept[#kept + 1] = chord;
+    elseif action == "INTERACTTARGET" and ours[chord] then
+      kept[#kept + 1] = chord;
+    end
+  end
+  db.softKeyCombatChords = kept;
+  if changed then SaveBindings(GetCurrentBindingSet()); end
+end
+
+function ns.ClearCombatChordConflict()
+  if InCombatLockdown() then ns.Notify(ns.L.CHAT_BINDINGS_IN_COMBAT); return end
+  local _, chord = ns.CombatChordConflictText();
+  if not chord then return end
+  local action = GetBindingAction(chord);
+  SetBinding(chord, nil);
+  ns.Notify(ns.L.CHAT_KEY_UNBOUND:format(GetBindingText(chord), _G["BINDING_NAME_" .. action] or action));
+  ns.SyncCombatChords();
 end
 
 local function Usable()
@@ -134,8 +220,18 @@ end --HUD\KeyCap.lua fades the key in combat when only a soft key is set
 -- While Moving is on). In combat the cap keeps the soft key for such a target, idle with the value "combat", and a press
 -- shows the game's combat error (HUD\Interaction.lua). Moving, the key jumps, so the cap shows the interact
 -- key; with no interact key bound it keeps the soft key, idle. The cap draws an idle key like a blocked
--- key. Range doesn't change it. While the HUD fades out after losing its target, the label stays as it was.
+-- key. A target whose skill has Use Soft Interact Key off gets no soft key at all, so with no interact key
+-- bound the cap hides: the HUD still shows the target, for players who use the skill another way.
+-- Range doesn't change it. While the HUD fades out after losing its target, the label stays as it was.
 local heldLabel, heldIdle;
+
+-- Whether the HUD's target belongs to a skill whose Use Soft Interact Key is off.
+local function SkillExcluded()
+  local frame = ns.frame;
+  if frame.pickShown then return not PickAllowed() end
+  return not ns.SkillSoftKeyAllowed(frame.colorKey, frame.lastTarget);
+end
+
 function ns.SoftInteractLabelKey()
   local frame = ns.frame;
   if not frame:IsShown() then heldLabel, heldIdle = nil, nil; return nil end
@@ -143,11 +239,16 @@ function ns.SoftInteractLabelKey()
   local key = EnhancedSoftInteractDB.enabled and FreeKeys()[1];
   local wouldAct = key and (frame.pickShown and PickAllowed() or not frame.pickShown and InteractTargetShown());
   local acts = wouldAct and Usable() and not MovingBlocks();
+  local chord = wouldAct and CombatChord(key);
   if wouldAct and InCombat() and ns.loggedIn and not frame.inEditMode then
-    heldLabel, heldIdle = key, "combat";
+    if chord and GetBindingAction(chord, true) == "INTERACTTARGET" then
+      heldLabel, heldIdle = chord, false; --the Interact Key Override's chord interacts in combat
+    else
+      heldLabel, heldIdle = key, "combat";
+    end
   elseif acts then
     heldLabel, heldIdle = key, false;
-  elseif key and not InteractKeyBound() then
+  elseif key and not InteractKeyBound() and not SkillExcluded() then
     heldLabel, heldIdle = key, true;
   else
     heldLabel, heldIdle = nil, nil;

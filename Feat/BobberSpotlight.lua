@@ -1,9 +1,9 @@
 local ADDON_NAME, ns = ...;
 
--- WoW: Forever only, for now. Forever and Retail load this file, and a client that recognizes none of the TOC's
--- game types loads it anyway, so the build decides.
+-- WoW: Forever and Retail, the clients that give a soft target object a nameplate. A client that recognizes
+-- none of the TOC's game types loads this file anyway, so the build decides.
 local build = select(4, GetBuildInfo());
-if build < 16000 or build >= 20000 then return end
+if build < 16000 or (build >= 20000 and build < 100000) then return end
 
 -- Helps the eye find the fishing bobber while it's the soft target, quietly: a wide, soft darkening of the water
 -- with a clear center on the bobber, and a faint ring of light that spreads out from the bobber every few seconds,
@@ -34,9 +34,9 @@ local RING_FROM, RING_TO, RING_STRENGTH = 27, 150, 0.18;
 local PLATE_DROP = { { 0, 0 }, { 0.03, 6.4 }, { 0.06, 12.8 }, { 0.09, 16 } };
 local CATCH_WINDOW = 1.5; --how long after fishing loot opens a lost bobber counts as a catch
 
--- The vignette and the rings are two options under Fishing in the Skills section, and both follow it.
-local function VignetteOn(db) return db.skillFishing ~= false and db.bobberSpotlight end
-local function RingsOn(db) return db.skillFishing ~= false and db.bobberRipples end
+-- The vignette and the rings are two options of the Fishing Preset (Feat\FishingPreset.lua), and both follow Fishing.
+local function VignetteOn(db) return db.skillFishing ~= false and ns.fishingPreset.Option("spotlight") end
+local function RingsOn(db) return db.skillFishing ~= false and ns.fishingPreset.Option("ripples") end
 local function SpotlightOn(db) return VignetteOn(db) or RingsOn(db) end
 function ns.BobberSpotlightNeedsObjectPlates(db) return SpotlightOn(db) end
 

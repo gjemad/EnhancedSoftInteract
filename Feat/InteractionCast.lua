@@ -192,6 +192,9 @@ local function Clear(reason, kind)
   kind = kind or reason == "UNIT_SPELLCAST_SUCCEEDED" and "success"
     or (reason == "UNIT_SPELLCAST_INTERRUPTED" or reason == "UNIT_SPELLCAST_FAILED") and "interrupt";
   local guid, progress = kind and Visible() and active.objectGUID, Progress();
+  if kind == "success" and active.action == "cursor skin" and active.objectGUID then
+    ns.MarkSkinned(active.objectGUID);
+  end
   if guid then ReleaseGameCastBar(); end
   active = nil;
   Changed(reason);

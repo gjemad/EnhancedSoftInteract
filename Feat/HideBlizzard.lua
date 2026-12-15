@@ -4,10 +4,13 @@ local _, ns = ...;
 -- is off. SoftTargetTooltipInteract is the player's, except during a snapshot of the soft target tooltip
 -- (ns.TooltipSnapshotActive in Feat\Target.lua), when it is 1; SoftTargetTooltipEnemy stays the player's. SoftTargetNameplateSize controls the nameplate
 -- icon. On the mainline UI (WoW: Forever and Retail) the floating object icon uses its own CVar.
--- On WoW: Forever the addon sets temp CVars, as Blizzard's gamepad mode does. The client never saves
--- those, and removing them brings the player's value back. Retail has no temp CVars, so the addon sets
--- the CVar and puts the player's value back at logout, before the client saves its settings. Blizzard's
--- nameplates need an explicit refresh after these CVar changes.
+-- Where the client has temp CVars (WoW: Forever, and Retail since 12.1.7) the addon sets those, as
+-- Blizzard's gamepad mode does. The client never saves them, and removing them brings the player's value
+-- back. They outlive a /reload, though, while the addon's list of them doesn't, so the addon removes them
+-- at PLAYER_LOGOUT as well: a temp 0 left from a session with the icons hidden would otherwise cover the
+-- player's value until the game restarts. Clients without temp CVars get the CVar itself, and the player's
+-- value back at logout, before the client saves its settings. Blizzard's nameplates need an explicit
+-- refresh after these CVar changes.
 -- It skips CVars a client doesn't have (GetCVar gives nil).
 -- On the mainline UI an object can have no nameplate with its icons off, and Show Object Names and the target
 -- loot effect need one. While one of them is on, SoftTargetIconGameObject stays on and Feat\ObjectNames.lua makes
@@ -59,9 +62,34 @@ local hiddenWhen = {
 local watched = {};
 for _, cvar in ipairs(HIDDEN_CVARS) do watched[cvar:lower()] = true; end
 local SetTempCVar, RemoveTempCVar = C_CVar.SetTempCVar, C_CVar.RemoveTempCVar;
-local playerValues = {}; --retail: each CVar's value from the player, from before the addon hid it
-local hidden = {}; --Forever: the CVars the addon holds at a temp value
-local applied = {}; --retail: the value the addon last set, which is never the player's own
+local playerValues = {}; --no temp CVars: each CVar's value from the player, from before the addon hid it
+local hidden = {}; --temp CVars: the CVars the addon holds at a temp value
+local applied = {}; --no temp CVars: the value the addon last set, which is never the player's own
+
+-- Without temp CVars the client saves a CVar the moment it's set, and the player's values only come back at PLAYER_LOGOUT. A crash or
+-- a client closed without logging out skips that, and the addon's value stays saved with the player's lost.
+-- So each held CVar is also kept in EnhancedSoftInteractDB.heldDisplayCVars[cvar] = { player, applied }, and
+-- at the next login a CVar still at the applied value gets the player's back before anything is hidden again.
+local function SaveHeld(cvar)
+  local db = EnhancedSoftInteractDB;
+  if not db then return end
+  if playerValues[cvar] then
+    db.heldDisplayCVars = db.heldDisplayCVars or {};
+    db.heldDisplayCVars[cvar] = { player = playerValues[cvar], applied = applied[cvar] };
+  elseif db.heldDisplayCVars then
+    db.heldDisplayCVars[cvar] = nil;
+    if next(db.heldDisplayCVars) == nil then db.heldDisplayCVars = nil; end
+  end
+end
+
+local function RestoreSavedHeld()
+  local db = EnhancedSoftInteractDB;
+  if SetTempCVar or not (db and db.heldDisplayCVars) then return end
+  for cvar, held in pairs(db.heldDisplayCVars) do
+    if held.player ~= nil and GetCVar(cvar) == held.applied then SetCVar(cvar, held.player); end
+  end
+  db.heldDisplayCVars = nil;
+end
 
 local function ShouldHide(cvar)
   local db = EnhancedSoftInteractDB;
@@ -104,12 +132,14 @@ local function HideBlizzardDisplays()
         local ours = value == applied[cvar];
         playerValues[cvar] = ours and (playerValues[cvar] or value) or value;
         applied[cvar] = desired;
+        SaveHeld(cvar);
         SetCVar(cvar, desired);
       end
     elseif not desired then
       if hidden[cvar] then RemoveTempCVar(cvar); hidden[cvar] = nil; end
       if playerValues[cvar] then SetCVar(cvar, playerValues[cvar]); playerValues[cvar] = nil; end
       applied[cvar] = nil;
+      SaveHeld(cvar);
     end
   end
   RefreshNameplateIcons();
@@ -123,6 +153,7 @@ local function RestorePlayerValues()
   wipe(hidden);
   wipe(playerValues);
   wipe(applied);
+  if EnhancedSoftInteractDB then EnhancedSoftInteractDB.heldDisplayCVars = nil; end
   RefreshNameplateIcons();
   hiding = false;
 end
@@ -142,10 +173,15 @@ watcher:SetScript("OnEvent", function(_, event, name)
   if event == "CVAR_UPDATE" and (ns.issecretvalue(name) or type(name) ~= "string" or not watched[name:lower()]) then return end
   if event ~= "PLAYER_LOGOUT" then
     HideBlizzardDisplays();
-  elseif not SetTempCVar then
+  else
     RestorePlayerValues();
     hiding = true; --the client saves its settings after this, so don't hide them again
   end
 end);
 
-table.insert(ns.onLogin, HideBlizzardDisplays);
+table.insert(ns.onLogin, function()
+  hiding = true; --setting them fires CVAR_UPDATE, which would hide them again
+  RestoreSavedHeld();
+  hiding = false;
+  HideBlizzardDisplays();
+end);

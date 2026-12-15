@@ -16,7 +16,7 @@ local MEDIA = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\]];
 -- These animations finish before the HUD fades out when the target goes (hud.ObjectiveRemaining), and after a
 -- loot the HUD waits a moment for the quest log to change, since looting often takes the target away. While
 -- a cast bar or its outcome shows, a tracker under the HUD slides down below the cast timer and back after.
-local DEFAULT_POSITION = "below";
+local DEFAULT_POSITION = "above";
 local ROW_SCALE, TITLE_SCALE = 0.6, 0.62; --of the name's font size
 local ROW_HEIGHT, PADDING, GAP = 1.5, 0.5, 2; --rows and padding in row font sizes, the gap to the HUD in units
 local MAX_ROWS = 10;
@@ -45,7 +45,7 @@ function ns.QuestObjectivesShown(db)
 end
 
 function ns.ObjectivePosition(db)
-  return db and db.objectivePosition == "above" and "above" or DEFAULT_POSITION;
+  return db and db.objectivePosition == "below" and "below" or DEFAULT_POSITION;
 end
 
 local function HasAtlas(name)

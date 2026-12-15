@@ -285,6 +285,17 @@ local function CastTargets()
     hud_guid = Safe(frame.lastTarget), hud_action = Safe(frame.lastAction), hud_cursor = Safe(frame.colorKey) };
 end
 
+-- CVAR_UPDATE doesn't say who made a change, so the Relevant CVars source also records each SetCVar call on a
+-- watched CVar with its value and the calling code (the addon's file, another addon's, or Blizzard's).
+local function RecordSetCVar(name, value)
+  if not Enabled("cvars") or issecretvalue(name) or type(name) ~= "string" or not watchedCVars[name:lower()] then return end
+  local stack = debugstack and debugstack(3, 3, 0) or "";
+  Append("cvars", log.sections.event and { name = "SET_CVAR", cvar = name, value = Safe(value),
+    caller = (stack:gsub("\n+$", ""):gsub("\n", " | ")) } or nil);
+end
+if SetCVar then hooksecurefunc(_G, "SetCVar", RecordSetCVar); end
+if C_CVar and C_CVar.SetCVar then hooksecurefunc(C_CVar, "SetCVar", RecordSetCVar); end
+
 local eventSources = { PLAYER_SOFT_TARGET_INTERACTION = "interaction", UPDATE_BINDINGS = "bindings",
   GAME_PAD_ACTIVE_CHANGED = "input", CVAR_UPDATE = "cvars" };
 if ns.IsGamepadUI then eventSources.INPUT_DEVICE_INTERFACE_TRANSITION = "input"; end

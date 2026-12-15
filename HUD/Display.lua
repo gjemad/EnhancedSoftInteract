@@ -60,6 +60,13 @@ function ns.SetupDisplay(hud)
     frame.targetState = target;
     frame.iconSource, frame.iconFromFileID = target.iconSource, target.iconFromFileID;
     frame.inRangeTarget = target.inRangeTarget;
+    if target.softCursor then
+      -- A spell icon before this one may have left its crop and size.
+      frame.icon:SetTexCoord(0, 1, 0, 1);
+      frame.icon:SetDesaturated(false);
+      frame.iconScale = nil;
+      ns.DrawSoftCursor(frame.icon);
+    end
     if target.overrideCursor then ShowCursor(target.overrideCursor); end
     -- Another cursor's art in the target's own color (the bobber's hook, a locked object's padlock), redrawn on every resolve because
     -- reading the cursor draws the game's art. iconArtKey gives AnchorIcon that art's offsets.
@@ -131,12 +138,15 @@ function ns.SetupDisplay(hud)
 
   -- Resolves the soft interact target without showing it, so the core can weigh it against a Pick Pocket
   -- target first. Reading the cursor draws it on the icon.
+  -- The game's cursor is read on a hidden texture, so a target the core then leaves out (a skill turned off,
+  -- a corpse just skinned, a Pick Pocket target that wins) doesn't change the icon the HUD shows. ApplyTarget
+  -- draws it on the icon.
+  local cursorProbe = frame:CreateTexture(nil, "BACKGROUND");
+  cursorProbe:Hide();
   local function ResolveSoftTarget(newTarget)
-    -- A spell icon before this one may have left its crop and size.
-    frame.icon:SetTexCoord(0, 1, 0, 1);
-    frame.icon:SetDesaturated(false);
-    frame.iconScale = nil;
-    return ns.ResolveTarget(frame.icon, newTarget, frame.inRangeTarget);
+    local target = ns.ResolveTarget(cursorProbe, newTarget, frame.inRangeTarget);
+    target.softCursor = true;
+    return target;
   end
 
   -- Shows the soft interact target, resolved by ResolveSoftTarget or here.
@@ -224,8 +234,8 @@ function ns.SetupDisplay(hud)
     hud.SetName(name);
     -- Gathering samples get a skill-up icon, which a missing profession hides as on a real target.
     frame.sampleSkillUp = ns.SampleSkillUp(cursor);
-    frame.requirementText, frame.hintText, frame.quests, frame.titleText = requirementText, nil, nil, nil;
-    frame.plateStatus = nil;
+    frame.requirementText, frame.hintText, frame.quests = requirementText, nil, nil;
+    frame.titleText, frame.plateStatus = ns.SampleTitleText(name), nil;
     frame.skillUp = not requirementText and frame.sampleSkillUp or nil;
     frame.colorKey, frame.outOfRange = ShowSampleCursor(name, cursor), false;
     hud.SetTypeColor(true);
@@ -265,7 +275,14 @@ function ns.SetupDisplay(hud)
   end
 
   hud.ApplyAllSettings, hud.UpdateStyle = ApplyAllSettings, UpdateStyle;
-  hud.ShowSample, hud.SetSampleState = ShowSample, SetSampleState;
+  -- Show NPC Titles changed: a shown sample takes or drops its title with the status transition.
+  local function UpdateSampleTitle()
+    if not frame.sampleName then return end
+    frame.titleText = ns.SampleTitleText(frame.sampleName);
+    hud.UpdateLayout(frame:IsShown());
+  end
+
+  hud.ShowSample, hud.SetSampleState, hud.UpdateSampleTitle = ShowSample, SetSampleState, UpdateSampleTitle;
   hud.OnSoftTargetChanged, hud.OnSoftTargetCleared = OnSoftTargetChanged, OnSoftTargetCleared;
   hud.ResolveSoftTarget = ResolveSoftTarget;
   hud.ShowSpellTarget = ShowSpellTarget;

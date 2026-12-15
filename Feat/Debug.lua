@@ -443,10 +443,11 @@ ns.slashCommands.skills = function()
     end);
   skillsWindow:SetShown(not skillsWindow:IsShown());
 end
--- Forever only, where the fishing data and its catch log exist.
+-- Forever, Era and TBC, where the fishing data and its catch log exist. The window's name differs from the
+-- Double-Tap to Fish button's (EnhancedSoftInteractFishing), which override bindings click by name.
 ns.slashCommands.fishing = function()
   if not ns.FishingCatchReport then return end
-  fishingWindow = fishingWindow or CreateReportWindow("EnhancedSoftInteractFishing", "Enhanced Soft Interact Fishing Catches",
+  fishingWindow = fishingWindow or CreateReportWindow("EnhancedSoftInteractFishingCatches","Enhanced Soft Interact Fishing Catches",
     function()
       local json, places = FishingCatchJSON();
       return json, ("%d places with logged catches. Press Ctrl+C to copy."):format(#places);

@@ -4,7 +4,7 @@ local issecretvalue, GetInteractKeyText, InkOffset = ns.issecretvalue, ns.GetInt
 ----
 --  Keys drawn as a symbol in place of their label ("Spacebar", "Up Arrow"): white art that the cap tints like
 --  its text. size is the symbol's height in capital heights (CAPITAL font sizes). The spacebar's art is a 2:1
---  box with the open box symbol in its middle third, and its key is wide times the usual width, like a real
+--  box with the open box symbol in its middle, and its key is wide times the usual width, like a real
 --  spacebar. The chevron points up; coords (SetTexCoord's eight values) turn it for the other arrows.
 --  key_symbol_textures.py in the renderer tools writes both textures.
 ----
@@ -12,7 +12,9 @@ local MEDIA = [[Interface\AddOns\]] .. ADDON_NAME .. [[\Media\]];
 local CHEVRON = MEDIA .. "KeyChevron";
 local CAPITAL = 0.78;
 local KEY_SYMBOLS = {
-  SPACE = { texture = MEDIA .. "KeySpace", aspect = 2, size = 1, wide = 1.6, coords = {0, 0, 0, 1, 1, 0, 1, 1} },
+  -- The spacebar draws only columns 20 to 108 of its 128-wide art, where the bracket is.
+  SPACE = { texture = MEDIA .. "KeySpace", aspect = 2 * 88 / 128, size = 1, wide = 1.4,
+    coords = {20 / 128, 0, 20 / 128, 1, 108 / 128, 0, 108 / 128, 1} },
   UP = { texture = CHEVRON, aspect = 1, size = 1.15, coords = {0, 0, 0, 1, 1, 0, 1, 1} },
   DOWN = { texture = CHEVRON, aspect = 1, size = 1.15, coords = {0, 1, 0, 0, 1, 1, 1, 0} },
   LEFT = { texture = CHEVRON, aspect = 1, size = 1.15, coords = {1, 0, 0, 0, 1, 1, 0, 1} },
@@ -342,6 +344,7 @@ function ns.SetupKeyCap(hud)
   -- Each style's size profile owns the key face, glyph and lettering heights. Keyboard labels fit
   -- their natural F face; controller chords retain room to widen without moving vertical anchors.
   local KEY_TEXT_PAD = 10;
+  local SINGLE_MODIFIER_WIDE = 1.25; --a key with one modifier, times the usual width
   -- Composite glyphs stay inside the shared keycap. Their explicit atlas sizes do not follow SetFont.
   local function ScaleGamepadText(text, scale, limit)
     local tallest = 0;
@@ -422,11 +425,12 @@ function ns.SetupKeyCap(hud)
       cap.text:SetText("");
       cap.isGlyph = true;
       local height = ns.styles.KeyFaceHeight(frame, db, true);
-      cap.capWidth, cap.capHeight = height, height;
+      cap.capWidth, cap.capHeight, cap.baseWidth, cap.targetWidth = height, height, height, height;
       cap:SetSize(height, height);
       cap.cellScale = math.min(1, ns.styles.CellSize(db) / height);
       cap:SetScale(cap.cellScale);
       PaintKeyCap();
+      if hud.AnchorKeyCap then hud.AnchorKeyCap(); end
       return;
     end
     local m = cap.art.margins;
@@ -460,8 +464,15 @@ function ns.SetupKeyCap(hud)
     end
     if style.KeyWidth and not managed then textWidth = math.max(textWidth, style.KeyWidth(frame, height)); end
     local naturalWidth = height * cap.art.aspect * faceShareX;
+    cap.baseWidth = naturalWidth; --the plain key's width, whose inner edge HUD\Layout.lua keeps
     -- The spacebar's key is wider, except Elv's, whose key square shares the panel's edges.
     if symbol and symbol.wide and not style.flatKey then naturalWidth = naturalWidth * symbol.wide; end
+    -- A key with one modifier draws it inline before the key ("s-F"), so its key is wider too, up to its
+    -- cell's width, past which the whole key would shrink.
+    local modifierData = cap.modifierKey;
+    if managed and not style.flatKey and #modifierData.modifiers == 1 and not modifierData.fallback then
+      naturalWidth = math.max(naturalWidth, math.min(naturalWidth * SINGLE_MODIFIER_WIDE, ns.styles.CellSize(db)));
+    end
     cap.capWidth = managed and naturalWidth or math.max(naturalWidth,
       textWidth + (style.keyTextPadding or KEY_TEXT_PAD) * 1.3 * size.inputScale);
     cap.capHeight = faceHeight;
@@ -471,6 +482,7 @@ function ns.SetupKeyCap(hud)
       cap.capHeight = math.floor(cap.capHeight / pixel + 0.5) * pixel;
     end
     cap:SetSize(cap.capWidth, cap.capHeight);
+    cap.targetWidth = cap.capWidth;
     -- Fit the visible input face uniformly inside its fixed cell. Native shadow margins do not alter
     -- the matched keyboard face size. Press effects animate children and retain this base scale.
     local cell = ns.styles.CellSize(db);
@@ -480,6 +492,7 @@ function ns.SetupKeyCap(hud)
     LayoutArt();
     ns.ModifierKey.Layout(frame, db);
     PaintKeyCap();
+    if hud.AnchorKeyCap then hud.AnchorKeyCap(); end --HUD\Layout.lua keeps the inner edge in place
   end
 
   ----
@@ -538,6 +551,8 @@ function ns.SetupKeyCap(hud)
         SetKeyCapText(cap.shownText);
         SetLabelAlpha(0);
         local toWidth = cap.capWidth;
+        -- A wider or narrower key changes its cell, so the box follows at once (HUD\Layout.lua).
+        if hud.KeyCellChanged and hud.KeyCellChanged() then hud.UpdateLayout(); end
         local ease = fromWidth and toWidth and glyphBefore == cap.isGlyph and not cap.isGlyph and fromWidth ~= toWidth;
         keyTween:Play(KEY_FADE * 0.5, function(u)
           local k = Smooth(u);
@@ -546,6 +561,7 @@ function ns.SetupKeyCap(hud)
             cap:SetSize(cap.capWidth, cap.capHeight);
             LayoutArt();
             PaintKeyCap();
+            if hud.AnchorKeyCap then hud.AnchorKeyCap(); end
           end
           SetLabelAlpha(k);
         end);

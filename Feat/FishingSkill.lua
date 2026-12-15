@@ -1,18 +1,20 @@
 local _, ns = ...;
 local issecretvalue = ns.issecretvalue;
 
--- The Fishing skill a zone needs, for a fishing pool or the Fishing Bobber on the HUD (WoW: Forever only).
--- Below a zone's minimum nothing can be caught: the HUD shows "Too low skill level" in red, like a node
+-- The Fishing skill a zone needs, for a fishing pool or the Fishing Bobber on the HUD (WoW: Forever, Era and
+-- TBC). Below a zone's minimum nothing can be caught: the HUD shows "Too low skill level" in red, like a node
 -- that needs more skill. From the minimum up to the skill where every cast catches, the HUD stays usable
--- and says "Fish may get away" in the gold of "Move closer".
+-- and says "Fish may get away" in the gold of "Move closer". MoP Classic and Retail have no zone minimum
+-- (a low skill brings junk), so there only Always Show Fishing Skill's line and no catch log remain.
 --
 -- Values from Wowhead's Forever guide, "Fishing Requirements by Zone in Forever" (patch 1.60.1): the
--- minimum to fish and the skill for a 100% catch. Zones are by uiMapID, dungeons by instance ID, and the
+-- minimum to fish and the skill for a 100% catch. Era and TBC use the same table for Kalimdor and the
+-- Eastern Kingdoms, whose uiMapIDs are the same there. Zones are by uiMapID, dungeons by instance ID, and the
 -- sub-zones that differ from their zone by English name (ns.L.FISHING_AREA_NAMES translates them).
-local INTERFACE = select(4, GetBuildInfo());
-if INTERFACE < 16000 or INTERFACE >= 20000 then return end
+local ZONE_DATA = select(4, GetBuildInfo()) < 30000;
 
-local FISHING = { skillLine = 356, name = "Fishing" }; --the name only matters for clients without skill IDs
+--the name only matters for clients without skill IDs, the profession for Retail's expansion skill lines
+local FISHING = { skillLine = 356, name = "Fishing", profession = "Fishing" };
 
 local BOOSTED_COLOR = "ffb4ff3c"; --between yellow and green: the skill includes a bonus from the pole or a lure
 local T1, T2, T3, T4, T5, T6 = { 1, 25 }, { 1, 75 }, { 55, 150 }, { 130, 225 }, { 205, 300 }, { 330, 425 };
@@ -59,7 +61,7 @@ end
 -- The zone's { minimum, 100% catch }, or nil where the data has none, and a key naming the place the
 -- value came from ("instance:329", "map:1447", "map:1447:Bay of Storms") for the catch log below.
 local function ZoneSkill()
-  if not GetInstanceInfo then return nil end
+  if not (ZONE_DATA and GetInstanceInfo) then return nil end
   local _, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo();
   if instanceType and instanceType ~= "none" then
     instanceID = Known(instanceID);
@@ -77,31 +79,31 @@ end
 -- gold one below its 100% catch; nil, nil otherwise. A character without Fishing gets neither: the game
 -- gives a pool the Unable cursor then, and the bobber can't exist.
 local lastPoolSeen = -math.huge; --GetTime() when a fishing pool was last the soft target
+-- With Always Show Fishing Skill (fishingSkillAlways), a third value gives the skill line for when neither
+-- applies, also where the zone has no data.
 function ns.FishingStatus(guid)
   if not ns.IsFishingBobber(guid) then lastPoolSeen = GetTime(); end
-  if EnhancedSoftInteractDB.skillFishing == false then return nil, nil end
+  local db = EnhancedSoftInteractDB;
+  if db.skillFishing == false then return nil, nil end
   local zone = ZoneSkill();
   local rank, bonus;
-  if zone then rank, _, bonus = ns.SkillRank(FISHING); end
+  if zone or db.fishingSkillAlways then rank, _, bonus = ns.SkillRank(FISHING); end
   if not rank or rank < 1 then return nil, nil end
   -- The zone's values count the bonus from the pole and lures, so the text shows the total, in BOOSTED_COLOR
   -- while a bonus applies.
   bonus = bonus or 0;
   local total = rank + bonus;
   local shown = bonus > 0 and ("|c%s%d|r"):format(BOOSTED_COLOR, total) or tostring(total);
-  if total < zone[1] then return ns.L.HUD_FISH_SKILL_TOO_LOW:format(shown, zone[1]), nil end
-  if total < zone[2] then return nil, ns.L.HUD_FISH_MAY_GET_AWAY:format(shown, zone[2]) end
+  if zone and total < zone[1] then return ns.L.HUD_FISH_SKILL_TOO_LOW:format(shown, zone[1]), nil end
+  if zone and total < zone[2] then return nil, ns.L.HUD_FISH_MAY_GET_AWAY:format(shown, zone[2]) end
+  if db.fishingSkillAlways then return nil, nil, ns.L.HUD_FISH_SKILL:format(shown) end
   return nil, nil;
-end
-
--- True when the character has Fishing, so the settings page shows its Skills row.
-function ns.FishingKnown()
-  local rank = ns.SkillRank(FISHING);
-  return rank ~= nil and rank > 0;
 end
 
 -- For the test tools.
 ns.fishingZones = { zones = ZONES, instances = INSTANCES, areas = AREAS };
+
+if not ZONE_DATA then return end
 
 ----
 --  Catch log: how often a hooked fish is caught or gets away, by zone and Fishing skill, so the catch

@@ -19,9 +19,9 @@ local C_SkillInfo, GetNumSkillLines, GetSkillLineInfo = _G.C_SkillInfo, _G.GetNu
 -- Each gathering cursor's skill line, the data table with its nodes (Data/GatherSkill.lua) and the name
 -- the Skills panel uses, for clients whose skill rows have no ID.
 local SKILLS = {
-  GatherHerbs = { skillLine = 182, nodes = "herbs", name = HERBALISM or "Herbalism" },
-  Mine = { skillLine = 186, nodes = "mining", name = MINING or "Mining" },
-  Skin = { skillLine = 393, name = SKINNING or "Skinning" },
+  GatherHerbs = { skillLine = 182, nodes = "herbs", name = HERBALISM or "Herbalism", profession = "Herbalism" },
+  Mine = { skillLine = 186, nodes = "mining", name = MINING or "Mining", profession = "Mining" },
+  Skin = { skillLine = 393, name = SKINNING or "Skinning", profession = "Skinning" },
 };
 
 -- Each skill cursor's option in the settings page's Skills section. Off, the HUD doesn't show that
@@ -94,11 +94,22 @@ local function Accessible(value)
   return value;
 end
 
--- The character's rank in a skill line and its current maximum, or nil. Forever has C_SkillInfo; the
--- Classic clients have GetProfessions, or only the Skills panel rows (Era can return no GetProfessions
--- entries).
--- The skill's rank, its current maximum, and the bonus on top from gear and items such as a fishing pole
--- or lure (0 when the client doesn't say).
+-- Whether a skill line from GetProfessionInfo is the skill's. Retail splits each profession into a skill
+-- line per expansion ("Khaz Algar Fishing"), so there the line can be an expansion's: C_TradeSkillUI names
+-- its profession (Enum.Profession) and its parent, the base line.
+local function SameProfession(skillLine, skill)
+  if skillLine == skill.skillLine then return true end
+  if not (skillLine and C_TradeSkillUI and C_TradeSkillUI.GetProfessionInfoBySkillLineID) then return false end
+  local ok, info = pcall(C_TradeSkillUI.GetProfessionInfoBySkillLineID, skillLine);
+  if not ok or type(info) ~= "table" then return false end
+  local profession = Enum and Enum.Profession and Enum.Profession[skill.profession];
+  return (profession ~= nil and info.profession == profession) or info.parentProfessionID == skill.skillLine;
+end
+
+-- The character's rank in a skill line, its current maximum, and the bonus on top from gear and items such
+-- as a fishing pole or lure (0 when the client doesn't say), or nil. Forever has C_SkillInfo; Retail and the
+-- Classic clients have GetProfessions (on Retail the expansion skill line it reports), or only the Skills
+-- panel rows (Era can return no GetProfessions entries).
 local function SkillRank(skill)
   if C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID then
     local info = C_SkillInfo.GetSkillLineInfoByID(skill.skillLine);
@@ -106,9 +117,13 @@ local function SkillRank(skill)
     if rank then return rank, Accessible(info.maxRank), Accessible(info.modifier) or 0 end
   end
   if GetProfessions and GetProfessionInfo then
-    for _, index in pairs({ GetProfessions() }) do --pairs skips the nil gaps
+    local professions = { GetProfessions() };
+    for slot, index in pairs(professions) do --pairs skips the nil gaps
       local _, _, rank, maxRank, _, _, skillLine, modifier = GetProfessionInfo(index);
-      if skillLine == skill.skillLine then return rank, maxRank, modifier or 0 end
+      -- Fishing is always the fourth return (Blizzard's ProfessionsBook reads prof1, prof2, arch, fish, cook).
+      if (skill.profession == "Fishing" and slot == 4) or SameProfession(skillLine, skill) then
+        return rank, maxRank, modifier or 0
+      end
     end
   end
   if GetNumSkillLines and GetSkillLineInfo then
@@ -119,14 +134,36 @@ local function SkillRank(skill)
   end
   return nil;
 end
-ns.SkillRank = SkillRank; --Feat\FishingSkill.lua, with { skillLine, name }
+ns.SkillRank = SkillRank; --Feat\FishingSkill.lua, with { skillLine, name, profession }
+
+-- True when GetProfessions lists the skill. Retail's rank can be 0 for a profession the character has but
+-- hasn't trained in the current expansion, so the list alone decides there.
+local function Listed(skill)
+  if not (GetProfessions and GetProfessionInfo) then return false end
+  local professions = { GetProfessions() };
+  if skill.profession == "Fishing" and professions[4] then return true end
+  for _, index in pairs(professions) do --pairs skips the nil gaps
+    if SameProfession(select(7, GetProfessionInfo(index)), skill) then return true end
+  end
+  return false;
+end
+
+local function Known(skill)
+  local rank = SkillRank(skill);
+  return rank ~= nil and rank > 0 or Listed(skill);
+end
 
 -- True when the character has the skill of a gathering cursor ("GatherHerbs", "Mine", "Skin"), so the
--- settings page shows its Skills row.
+-- settings page shows its Skills row. Every client, Retail included.
 function ns.SkillKnown(cursorName)
   local skill = SKILLS[cursorName];
-  local rank = skill and SkillRank(skill);
-  return rank ~= nil and rank > 0;
+  return skill ~= nil and Known(skill);
+end
+
+-- True when the character has Fishing, so the settings page shows its Skills row.
+local FISHING_SKILL = { skillLine = 356, name = FISHING or "Fishing", profession = "Fishing" };
+function ns.FishingKnown()
+  return Known(FISHING_SKILL);
 end
 
 -- The entry ID in a game object's GUID ("GameObject-0-1-0-12-1731-0000C2F4A1"), or nil.
