@@ -120,7 +120,7 @@ function ns.BuildSettings()
   -- The game's own modifier choices, names and order, as on its Loot Key setting.
   Add({ kind = kind.Dropdown, name = L.OPTION_INTERACT_OVERRIDE, default = DEFAULTS.softKeyCombatModifier,
     desc = function()
-      return L.OPTION_INTERACT_OVERRIDE_DESC .. "\n\n|cffff2020" .. L.OPTION_EXPERIMENTAL .. "|r " .. L.OPTION_EXPERIMENTAL_TEXT;
+      return L.OPTION_INTERACT_OVERRIDE_DESC .. "\n\n" .. L.OPTION_INTERACT_OVERRIDE_AUTO_LOOT .. "\n\n|cffff2020" .. L.OPTION_EXPERIMENTAL .. "|r " .. L.OPTION_EXPERIMENTAL_TEXT;
     end,
     disabled = NoSoftKey,
     values = function() return {

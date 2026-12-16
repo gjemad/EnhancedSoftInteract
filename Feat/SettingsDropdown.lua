@@ -24,9 +24,21 @@ local DROPDOWN_ART = {
     list = "common-dropdown-classic-bg", listOffsets = { -3, 3, 3, -4 }, listFill = true },
 };
 local LIST_ROW_HEIGHT, LIST_MAX_ROWS, LIST_PADDING = 20, 14, 8;
--- An entry may have an icon (a texture path), shown ICON_SIZE units square before its text in the list
--- and on the button.
-local ICON_SIZE, ICON_GAP = 18, 4;
+-- An entry may have an icon (a texture path) before its text, in the list and on the button. Icons are
+-- 128x128 textures whose art fills the top `rows` rows, wider than tall, so it gets more screen pixels than
+-- a square would (dropdown_icons.py in the renderer tools writes them). The game's menu draws it as a
+-- texture escape (ns.DropdownIconText).
+local ICON = { width = 21, height = 14, size = 128, rows = 84 };
+local ICON_GAP = 4;
+ns.DROPDOWN_ICON = ICON;
+function ns.DropdownIconText(path)
+  return ("|T%s:%d:%d:0:0:%d:%d:0:%d:0:%d|t"):format(path, ICON.height, ICON.width, ICON.size, ICON.size,
+    ICON.size, ICON.rows);
+end
+local function SizeIcon(texture)
+  texture:SetSize(ICON.width, ICON.height);
+  texture:SetTexCoord(0, 1, 0, ICON.rows / ICON.size);
+end
 local list;
 
 local function DropdownArt()
@@ -52,7 +64,7 @@ end
 local function ShowIcon(icon, text, entry, left)
   icon:SetShown(entry and entry.icon ~= nil);
   if entry and entry.icon then icon:SetTexture(entry.icon); end
-  text:SetPoint("LEFT", left + (icon:IsShown() and ICON_SIZE + ICON_GAP or 0), 0);
+  text:SetPoint("LEFT", left + (icon:IsShown() and ICON.width + ICON_GAP or 0), 0);
 end
 
 local function UpdateDropdownArrow(button)
@@ -144,7 +156,7 @@ local function CreateList()
     rowButton.Check:SetSize(16, 16);
     rowButton.Check:SetPoint("LEFT", 2, 0);
     rowButton.Icon = rowButton:CreateTexture(nil, "ARTWORK");
-    rowButton.Icon:SetSize(ICON_SIZE, ICON_SIZE);
+    SizeIcon(rowButton.Icon);
     rowButton.Icon:SetPoint("LEFT", 22, 0);
     rowButton.Icon:Hide();
     rowButton.Text = Label(rowButton, "", "GameFontHighlight");
@@ -184,7 +196,7 @@ local function OpenList(button)
   local width = button:GetWidth();
   for _, entry in ipairs(list.entries) do
     list.rows[1].Text:SetText(entry.text);
-    local icon = entry.icon and ICON_SIZE + ICON_GAP or 0;
+    local icon = entry.icon and ICON.width + ICON_GAP or 0;
     width = math.max(width, list.rows[1].Text:GetStringWidth() + icon + 26 + LIST_PADDING * 2);
   end
   list:SetSize(width, list.visible * LIST_ROW_HEIGHT + LIST_PADDING * 2);
@@ -220,7 +232,7 @@ local function CreateDropdown(row, data)
     button.Arrow:SetPoint("RIGHT", -8, 0);
   end
   button.Icon = button:CreateTexture(nil, "ARTWORK");
-  button.Icon:SetSize(ICON_SIZE, ICON_SIZE);
+  SizeIcon(button.Icon);
   button.Icon:SetPoint("LEFT", 8, 0);
   button.Icon:Hide();
   button.Text = Label(button, "", "GameFontHighlight");

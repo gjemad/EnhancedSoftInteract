@@ -42,6 +42,7 @@ ns.AddLanguage("koKR", "Korean", "hinski", {
   OPTION_SOFT_INTERACT_MOVING_DESC = "Lets your Soft Interact Key interact with a target while you move. With this off, the key does its usual action while you move, such as Jump.", --New, needs translation
   OPTION_INTERACT_OVERRIDE = "Interact Key Override", --New, needs translation
   OPTION_INTERACT_OVERRIDE_DESC = "Binds your Interact Key to your Soft Interact Key with this modifier, such as SHIFT-SPACE, so holding it lets you interact in combat.", --New, needs translation
+  OPTION_INTERACT_OVERRIDE_AUTO_LOOT = "Pick a modifier other than your Auto Loot Key. Holding your Auto Loot Key while you loot reverses Auto Loot.", --New, needs translation
   OPTION_EXPERIMENTAL = "Experimental:", --shown in red before OPTION_EXPERIMENTAL_TEXT (New, needs translation)
   OPTION_EXPERIMENTAL_TEXT = "This option may change or be removed in a later version.", --New, needs translation
   OPTION_INTERACT_OVERRIDE_CONFLICT = "Interact Key Override Conflict", --New, needs translation

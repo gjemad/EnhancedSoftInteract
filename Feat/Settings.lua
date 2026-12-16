@@ -275,7 +275,7 @@ local function CreateGameDropdown(row, data)
     local values = data.values();
     if #values > MENU_MAX_ROWS then rootDescription:SetScrollMode(MENU_ROW_HEIGHT * MENU_MAX_ROWS); end
     for _, entry in ipairs(values) do
-      local text = entry.icon and ("|T%s:18:18|t %s"):format(entry.icon, entry.text) or entry.text;
+      local text = entry.icon and ns.DropdownIconText(entry.icon) .. " " .. entry.text or entry.text;
       local option = { label = text, text = text, value = entry.value };
       Settings.CreateDropdownButton(rootDescription, option,
         function(o) return data.get() == o.value end,
